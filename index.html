@@ -56,7 +56,7 @@
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
     <!-- ========================================================= -->
-    <!-- AUTH LOCK SCREEN (SHOWN FOR PROTECTED MANAGER / ARCHIVE)  -->
+    <!-- AUTH LOCK SCREEN                                          -->
     <!-- ========================================================= -->
     <section id="auth-lock-screen" class="max-w-md mx-auto bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-5 mt-6">
       <div class="border-b border-[#EFEBE9] pb-4">
@@ -112,21 +112,28 @@
         </div>
 
         <!-- Primary Manager Controls -->
-        <div class="flex flex-wrap items-center gap-2.5">
-          <button id="btn-open-add-chatter" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition shadow-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-open-add-chatter" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition shadow-sm">
             + Add Chatter
           </button>
-          <button id="btn-open-fields-modal" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition">
-            Manage Fields & Targets
+          <label for="team-csv-input" class="cursor-pointer bg-[#5D4037] hover:bg-[#3E2723] text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition shadow-sm">
+            Import Team CSV
+            <input type="file" id="team-csv-input" accept=".csv" class="hidden" />
+          </label>
+          <button id="btn-download-team-template" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
+            Team CSV Template
           </button>
-          <button id="btn-local-poll" class="bg-white hover:bg-[#FAF7F5] text-[#5D4037] border border-[#BCAAA4] text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
-            Local 5s CSV: OFF
+          <button id="btn-open-fields-modal" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
+            Fields & Targets
           </button>
-          <button id="btn-reset-week" class="bg-[#6D4C41] hover:bg-[#4E342E] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition">
+          <button id="btn-reset-week" class="bg-[#6D4C41] hover:bg-[#4E342E] text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
             End Week & Reset
           </button>
         </div>
       </div>
+
+      <!-- Team CSV Import Status Banner -->
+      <div id="team-csv-banner" class="hidden rounded-2xl p-4 text-xs sm:text-sm font-semibold border"></div>
 
       <!-- Filter & Glow Legend Bar -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -152,7 +159,7 @@
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 2: CHATTER CSV UPLOAD PORTAL (MULTI-PC)              -->
+    <!-- VIEW 2: CHATTER CSV UPLOAD PORTAL                          -->
     <!-- ========================================================= -->
     <section id="view-upload" class="hidden max-w-2xl mx-auto space-y-6">
       <div class="bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-6">
@@ -299,30 +306,41 @@
       <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
         <div>
           <h3 class="font-bold text-lg text-[#3E2723]">Tracked Fields & 100% Benchmarks</h3>
-          <p class="text-xs text-[#6D4C41]">Add new fields, delete fields, or adjust the weekly target needed for a 100% mark.</p>
+          <p class="text-xs text-[#6D4C41]">Add new fields (including seconds or minutes), delete fields, or adjust targets.</p>
         </div>
         <button data-close-modal="modal-fields" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
       </div>
 
-      <form id="form-add-field" class="bg-[#FAF7F5] p-4 rounded-xl border border-[#E6DCD5] grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-        <div class="sm:col-span-2">
-          <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Field Name</label>
-          <input type="text" id="new-field-label" required placeholder="e.g. Custom Videos Sold" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">100% Target</label>
-          <input type="number" step="any" min="0.01" id="new-field-target" required placeholder="e.g. 15" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Unit ($ / % / none)</label>
-          <div class="flex gap-1.5">
-            <select id="new-field-unit" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2 py-2 text-xs">
+      <form id="form-add-field" class="bg-[#FAF7F5] p-4 rounded-xl border border-[#E6DCD5] space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Field Name</label>
+            <input type="text" id="new-field-label" required placeholder="e.g. Average Response Time" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Target Benchmark</label>
+            <input type="number" step="any" min="0.01" id="new-field-target" required placeholder="e.g. 60" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Unit</label>
+            <select id="new-field-unit" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-2 text-xs">
               <option value="">Count</option>
               <option value="$">$ Dollar</option>
               <option value="%">% Percent</option>
+              <option value="sec">Seconds (sec)</option>
+              <option value="min">Minutes (min)</option>
             </select>
-            <button type="submit" class="bg-[#3E2723] text-white font-bold px-3 py-2 rounded-lg text-xs shrink-0">Add</button>
           </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <label class="flex items-center gap-2 text-xs text-[#4E342E] font-medium cursor-pointer">
+            <input type="checkbox" id="new-field-lower-better" class="rounded border-[#BCAAA4]" />
+            <span>Lower value is better (use for response time / delay)</span>
+          </label>
+          <button type="submit" class="bg-[#3E2723] hover:bg-[#5D4037] text-white font-bold px-4 py-2 rounded-lg text-xs shrink-0">
+            + Add Field
+          </button>
         </div>
       </form>
 

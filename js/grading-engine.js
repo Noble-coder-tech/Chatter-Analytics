@@ -1,17 +1,17 @@
 // ==========================================================================
-// Chatter Grading Engine — 9 Core Fields + Custom Fields + Glow Thresholds
+// Chatter Grading Engine — Units ($, %, sec, min, Count) + Lower-Is-Better
 // ==========================================================================
 
 export const DEFAULT_FIELDS = [
-  { key: "total_revenue", label: "Total Revenue", target: 2500, unit: "$" },
-  { key: "avg_rev_per_chat", label: "AVG REV PER CHAT", target: 15, unit: "$" },
-  { key: "apc", label: "APC", target: 40, unit: "" },
-  { key: "apv", label: "APV", target: 25, unit: "$" },
-  { key: "arppu", label: "ARPPU", target: 62.5, unit: "$" },
-  { key: "ppv_open_rate", label: "PPV OPEN RATE", target: 35, unit: "%" },
-  { key: "total_messages_sent", label: "TOTAL MESSAGES SENT", target: 1500, unit: "" },
-  { key: "total_chats", label: "TOTAL CHATS", target: 170, unit: "" },
-  { key: "words", label: "WORDS", target: 15000, unit: "" }
+  { key: "total_revenue", label: "Total Revenue", target: 2500, unit: "$", lowerIsBetter: false },
+  { key: "avg_rev_per_chat", label: "AVG REV PER CHAT", target: 15, unit: "$", lowerIsBetter: false },
+  { key: "apc", label: "APC", target: 40, unit: "", lowerIsBetter: false },
+  { key: "apv", label: "APV", target: 25, unit: "$", lowerIsBetter: false },
+  { key: "arppu", label: "ARPPU", target: 62.5, unit: "$", lowerIsBetter: false },
+  { key: "ppv_open_rate", label: "PPV OPEN RATE", target: 35, unit: "%", lowerIsBetter: false },
+  { key: "total_messages_sent", label: "TOTAL MESSAGES SENT", target: 1500, unit: "", lowerIsBetter: false },
+  { key: "total_chats", label: "TOTAL CHATS", target: 170, unit: "", lowerIsBetter: false },
+  { key: "words", label: "WORDS", target: 15000, unit: "", lowerIsBetter: false }
 ];
 
 export const DEFAULT_CHATTERS = [
@@ -93,20 +93,33 @@ export const DEFAULT_CHATTERS = [
 ];
 
 export function slugifyFieldKey(label) {
-  return label
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "") || `field_${Date.now()}`;
+  return (
+    String(label || "")
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "") || `field_${Date.now()}`
+  );
 }
 
 /**
- * Computes each field's 0-100% mark, overall average percentage, and glow tier.
- * Glow rules:
- *   0% - 40%   -> red
- *   41% - 70%  -> yellow
- *   71% - 100% -> green
+ * Evaluates a single field's 0-100% mark.
+ * If lowerIsBetter is true (such as Average Response Time in sec/min):
+ *   - actual <= target -> 100%
+ *   - actual = 2 * target -> 50%
+ *   - actual >= target * 2.5 -> 0%
  */
+function computeFieldMark(safeRaw, target, lowerIsBetter) {
+  if (!lowerIsBetter) {
+    return Math.min(100, Math.max(0, Number(((safeRaw / target) * 100).toFixed(2))));
+  }
+
+  if (safeRaw <= target) return 100;
+  const ratio = safeRaw / target;
+  const inverseScore = Math.max(0, (1 - (ratio - 1) / 1.5) * 100);
+  return Math.min(100, Math.max(0, Number(inverseScore.toFixed(2))));
+}
+
 export function evaluateChatter(chatter, fields) {
   const activeFields = Array.isArray(fields) && fields.length > 0 ? fields : DEFAULT_FIELDS;
   const metrics = chatter.metrics || {};
@@ -115,13 +128,20 @@ export function evaluateChatter(chatter, fields) {
     const rawValue = Number(metrics[field.key] ?? 0);
     const safeRaw = Number.isFinite(rawValue) && rawValue >= 0 ? rawValue : 0;
     const target = Number(field.target) > 0 ? Number(field.target) : 1;
+    const isTimeMetric =
+      field.unit === "sec" ||
+      field.unit === "min" ||
+      /response.?time|latency|delay/i.test(field.label);
+    const lowerIsBetter =
+      typeof field.lowerIsBetter === "boolean" ? field.lowerIsBetter : isTimeMetric;
 
-    const mark = Math.min(100, Math.max(0, Number(((safeRaw / target) * 100).toFixed(2))));
+    const mark = computeFieldMark(safeRaw, target, lowerIsBetter);
 
     return {
       key: field.key,
       label: field.label,
       unit: field.unit || "",
+      lowerIsBetter,
       target,
       rawValue: safeRaw,
       mark
@@ -161,5 +181,7 @@ export function formatMetricValue(value, unit = "") {
 
   if (unit === "$") return `$${formatted}`;
   if (unit === "%") return `${formatted}%`;
+  if (unit === "sec") return `${formatted} sec`;
+  if (unit === "min") return `${formatted} min`;
   return formatted;
 }

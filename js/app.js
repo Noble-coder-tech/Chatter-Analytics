@@ -1,5 +1,5 @@
 // ==========================================================================
-// Main Application Controller — ChatterPulse (3-UID Auth + Full Weekly Reset)
+// Main Application Controller — ChatterPulse (Team CSV + sec/min + 3-UID Auth)
 // ==========================================================================
 
 import {
@@ -11,9 +11,10 @@ import {
 } from "./grading-engine.js";
 
 import {
+  downloadTeamCsvTemplate,
   downloadCsvTemplate,
-  parseChatterCsvText,
-  LocalCsvPoller
+  parseTeamCsvText,
+  parseChatterCsvText
 } from "./csv-sync.js";
 
 import {
@@ -60,33 +61,6 @@ let pendingCsvMetrics = null;
 let pendingCsvChatterId = null;
 let unsubscribeCloudListeners = [];
 
-const localPoller = new LocalCsvPoller(
-  async (metrics, fileName) => {
-    const targetChatter = state.chatters[0];
-    if (!targetChatter) return;
-    const updated = {
-      ...targetChatter,
-      metrics: { ...targetChatter.metrics, ...metrics },
-      lastUpdated: new Date().toISOString()
-    };
-    await upsertChatter(updated);
-    setSyncStatus(`5s Auto-Synced (${fileName})`, true);
-  },
-  (running, fileName) => {
-    const btn = document.getElementById("btn-local-poll");
-    if (!btn) return;
-    if (running) {
-      btn.textContent = `Local 5s CSV: ON (${fileName})`;
-      btn.classList.add("bg-[#3E2723]", "text-white");
-      btn.classList.remove("bg-white", "text-[#5D4037]");
-    } else {
-      btn.textContent = "Local 5s CSV: OFF";
-      btn.classList.remove("bg-[#3E2723]", "text-white");
-      btn.classList.add("bg-white", "text-[#5D4037]");
-    }
-  }
-);
-
 function setSyncStatus(label, isLive = true) {
   const textEl = document.getElementById("sync-status-text");
   const dotEl = document.getElementById("sync-dot");
@@ -96,9 +70,19 @@ function setSyncStatus(label, isLive = true) {
   }
 }
 
+function showTeamCsvBanner(message, isError = false) {
+  const banner = document.getElementById("team-csv-banner");
+  if (!banner) return;
+  banner.classList.remove("hidden", "bg-red-50", "text-red-800", "border-red-200", "bg-emerald-50", "text-emerald-800", "border-emerald-200");
+  if (isError) {
+    banner.classList.add("bg-red-50", "text-red-800", "border-red-200");
+  } else {
+    banner.classList.add("bg-emerald-50", "text-emerald-800", "border-emerald-200");
+  }
+  banner.textContent = message;
+}
+
 function canAccessManagerViews() {
-  // If Firebase is configured, strictly require one of the 3 authorized UIDs.
-  // If Firebase keys are still placeholders ("YOUR_API_KEY"), allow local preview.
   if (isCloudEnabled()) {
     return Boolean(authSession.isAuthorized);
   }
@@ -255,7 +239,7 @@ function renderChatterGrid() {
     grid.innerHTML = `
       <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-[#E6DCD5]">
         <p class="font-semibold text-[#5D4037]">No chatters match your current filter.</p>
-        <p class="text-xs text-[#8D6E63] mt-1">Click "+ Add Chatter" above or switch filters to view your team.</p>
+        <p class="text-xs text-[#8D6E63] mt-1">Click "+ Add Chatter" above or import a Team CSV to populate your roster.</p>
       </div>
     `;
     return;
@@ -394,10 +378,13 @@ function renderFieldsManager() {
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#FAF7F5] border border-[#E6DCD5] rounded-xl p-3">
         <div>
           <p class="text-xs font-bold text-[#3E2723]">${escapeHtml(field.label)}</p>
-          <p class="text-[11px] text-[#8D6E63]">Key: <code>${field.key}</code> • Unit: ${field.unit || "Count"}</p>
+          <p class="text-[11px] text-[#8D6E63]">
+            Key: <code>${field.key}</code> • Unit: <strong>${field.unit || "Count"}</strong>
+            ${field.lowerIsBetter ? " • Lower = Better" : " • Higher = Better"}
+          </p>
         </div>
         <div class="flex items-center gap-2">
-          <label class="text-[11px] font-semibold text-[#5D4037]">100% Target:</label>
+          <label class="text-[11px] font-semibold text-[#5D4037]">Target:</label>
           <input type="number" step="any" min="0.01" data-target-key="${field.key}" value="${field.target}" class="w-24 bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-1 text-xs font-semibold text-[#3E2723]" />
           <button type="button" data-delete-field="${field.key}" class="bg-[#EFEBE9] hover:bg-red-100 text-[#5D4037] hover:text-red-700 text-xs font-bold px-2.5 py-1 rounded-lg">
             Remove
@@ -621,7 +608,6 @@ function bindEvents() {
     });
   });
 
-  // Top-right Sign In / Sign Out button
   document.getElementById("btn-auth-action")?.addEventListener("click", async () => {
     if (!isCloudEnabled()) {
       alert("Open js/firebase-config.js and paste your Firebase project config + your 3 authorized manager UIDs.");
@@ -636,7 +622,6 @@ function bindEvents() {
     }
   });
 
-  // Manager Email/Password Login Form
   document.getElementById("form-manager-login")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const errBox = document.getElementById("login-error");
@@ -672,6 +657,72 @@ function bindEvents() {
   document.getElementById("filter-glow")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
 
+  // Download Whole-Team CSV Template
+  document.getElementById("btn-download-team-template")?.addEventListener("click", () => {
+    downloadTeamCsvTemplate(state.chatters, state.fields);
+  });
+
+  // Import Whole-Team CSV at Once into Manager Dashboard
+  document.getElementById("team-csv-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const text = await file.text();
+    const parsed = parseTeamCsvText(text, state.fields);
+    e.target.value = "";
+
+    if (!parsed.ok) {
+      showTeamCsvBanner(`Team CSV Import Failed: ${parsed.error}`, true);
+      return;
+    }
+
+    let updatedCount = 0;
+    const unmatchedNames = [];
+
+    for (const entry of parsed.entries) {
+      const targetChatter = state.chatters.find(
+        (c) =>
+          c.name.trim().toLowerCase() === entry.chatterName.toLowerCase() ||
+          c.id.toLowerCase() === entry.chatterName.toLowerCase()
+      );
+
+      if (!targetChatter) {
+        unmatchedNames.push(entry.chatterName);
+        continue;
+      }
+
+      const updatedChatter = {
+        ...targetChatter,
+        shift: entry.shift || targetChatter.shift,
+        metrics: { ...(targetChatter.metrics || {}), ...entry.metrics },
+        lastUpdated: new Date().toISOString()
+      };
+
+      const idx = state.chatters.findIndex((c) => c.id === targetChatter.id);
+      state.chatters[idx] = updatedChatter;
+      if (isCloudEnabled() && authSession.isAuthorized) {
+        await cloudSaveChatter(updatedChatter);
+      }
+      updatedCount++;
+    }
+
+    saveLocalState(state);
+    renderAll();
+
+    if (unmatchedNames.length > 0) {
+      showTeamCsvBanner(
+        `Updated ${updatedCount} chatter(s). Skipped unmatched names (add them first via "+ Add Chatter"): ${unmatchedNames.join(", ")}`,
+        true
+      );
+    } else {
+      showTeamCsvBanner(
+        `Team CSV imported! Updated all ${updatedCount} chatter(s) on the Manager Dashboard.`,
+        false
+      );
+    }
+  });
+
+  // Add Chatter
   document.getElementById("btn-open-add-chatter")?.addEventListener("click", () => {
     document.getElementById("modal-add-chatter").classList.remove("hidden");
   });
@@ -702,6 +753,7 @@ function bindEvents() {
     document.getElementById("modal-add-chatter").classList.add("hidden");
   });
 
+  // Save edited metrics from detail modal
   document.getElementById("form-edit-metrics")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!activeDetailChatterId) return;
@@ -723,6 +775,7 @@ function bindEvents() {
     });
   });
 
+  // Add coaching note
   document.getElementById("btn-add-note")?.addEventListener("click", async () => {
     if (!activeDetailChatterId) return;
     const input = document.getElementById("new-note-input");
@@ -737,6 +790,7 @@ function bindEvents() {
     await upsertChatter(updated);
   });
 
+  // Manage Fields modal + Add new field with sec / min / lowerIsBetter
   document.getElementById("btn-open-fields-modal")?.addEventListener("click", () => {
     renderFieldsManager();
     document.getElementById("modal-fields").classList.remove("hidden");
@@ -747,14 +801,22 @@ function bindEvents() {
     const label = document.getElementById("new-field-label").value.trim();
     const target = Number(document.getElementById("new-field-target").value);
     const unit = document.getElementById("new-field-unit").value;
-    if (!label || !(target > 0)) return;
+    const checkedLower = document.getElementById("new-field-lower-better").checked;
+
+    if (!label || !Number.isFinite(target) || target <= 0) {
+      alert("Enter a field name and a target greater than 0.");
+      return;
+    }
 
     let key = slugifyFieldKey(label);
     if (state.fields.some((f) => f.key === key)) {
       key = `${key}_${Math.floor(Math.random() * 100)}`;
     }
 
-    state.fields.push({ key, label, target, unit });
+    const lowerIsBetter =
+      checkedLower || unit === "sec" || unit === "min" || /response.?time|latency|delay/i.test(label);
+
+    state.fields.push({ key, label, target, unit, lowerIsBetter });
     state.chatters = state.chatters.map((c) => ({
       ...c,
       metrics: { ...(c.metrics || {}), [key]: 0 }
@@ -765,6 +827,7 @@ function bindEvents() {
     renderAll();
   });
 
+  // Single Chatter CSV Portal actions
   document.getElementById("btn-download-template")?.addEventListener("click", () => {
     const selectedId = document.getElementById("upload-chatter-select")?.value;
     const selectedChatter = state.chatters.find((c) => c.id === selectedId);
@@ -857,18 +920,6 @@ function bindEvents() {
     const feedback = document.getElementById("upload-feedback");
     feedback.className = "rounded-xl p-4 text-xs sm:text-sm font-medium bg-emerald-50 text-emerald-700";
     feedback.textContent = `Submitted! ${chatter.name}'s metrics are now live.`;
-  });
-
-  document.getElementById("btn-local-poll")?.addEventListener("click", async () => {
-    if (localPoller.timerId) {
-      localPoller.stop();
-      return;
-    }
-    try {
-      await localPoller.pickAndStart(state.fields, 5000);
-    } catch (err) {
-      alert(err.message);
-    }
   });
 
   // Full Weekly Reset -> Saves Everything to Past Weeks & Resets Active Metrics
