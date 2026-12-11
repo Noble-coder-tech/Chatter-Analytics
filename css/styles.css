@@ -1,0 +1,124 @@
+/* ==========================================================================
+   ChatterPulse — Brown & White Analytics Theme + Glow States
+   ========================================================================== */
+
+:root {
+  --bg-page: #FAF7F5;
+  --bg-card: #FFFFFF;
+  --bg-soft: #EFEBE9;
+  --border-brown: #E6DCD5;
+  --border-strong: #BCAAA4;
+  --brown-dark: #2C1A12;
+  --brown-espresso: #3E2723;
+  --brown-saddle: #5D4037;
+  --brown-caramel: #8D6E63;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-page);
+  color: var(--brown-dark);
+  overflow-x: hidden;
+}
+
+/* Active Navigation Tab Styling */
+.nav-tab {
+  color: #D7CCC8;
+}
+
+.nav-tab:hover {
+  color: #FFFFFF;
+}
+
+.nav-tab.active {
+  background-color: #FFFFFF;
+  color: var(--brown-espresso);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+/* ==========================================================================
+   Score-Based Warning Glow Tiers (0-40% Red | 41-70% Yellow | 71-100% Green)
+   ========================================================================== */
+.chatter-card {
+  background-color: var(--bg-card);
+  border-radius: 1rem;
+  transition: transform 0.2s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.chatter-card:hover {
+  transform: translateY(-2px);
+}
+
+/* 0% - 40%: Red Warning Glow */
+.glow-red {
+  border: 1.5px solid #EF4444;
+  box-shadow:
+    0 0 18px rgba(239, 68, 68, 0.35),
+    0 0 4px rgba(239, 68, 68, 0.2),
+    inset 0 0 12px rgba(239, 68, 68, 0.08);
+  animation: pulseRed 2.8s infinite ease-in-out;
+}
+
+/* 41% - 70%: Yellow Warning Glow */
+.glow-yellow {
+  border: 1.5px solid #EAB308;
+  box-shadow:
+    0 0 18px rgba(234, 179, 8, 0.35),
+    0 0 4px rgba(234, 179, 8, 0.2),
+    inset 0 0 12px rgba(234, 179, 8, 0.08);
+}
+
+/* 71% - 100%: Green Glow */
+.glow-green {
+  border: 1.5px solid #22C55E;
+  box-shadow:
+    0 0 18px rgba(34, 197, 94, 0.32),
+    0 0 4px rgba(34, 197, 94, 0.18),
+    inset 0 0 12px rgba(34, 197, 94, 0.07);
+}
+
+@keyframes pulseRed {
+  0%, 100% {
+    box-shadow:
+      0 0 16px rgba(239, 68, 68, 0.35),
+      inset 0 0 10px rgba(239, 68, 68, 0.07);
+  }
+  50% {
+    box-shadow:
+      0 0 24px rgba(239, 68, 68, 0.52),
+      inset 0 0 14px rgba(239, 68, 68, 0.12);
+  }
+}
+
+/* Progress Bar Track & Fill */
+.mark-track {
+  height: 6px;
+  background-color: #EFEBE9;
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.mark-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.3s ease;
+}
+
+/* Custom Scrollbar for Notes & Modals */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #FAF7F5;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #BCAAA4;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8D6E63;
+}

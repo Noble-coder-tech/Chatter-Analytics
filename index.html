@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChatterPulse — Agency Chatter Analytics & Grading</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="bg-[#FAF7F5] text-[#2C1A12] min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-40 bg-[#3E2723] text-white shadow-md border-b border-[#5D4037]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-[#D7CCC8] text-[#3E2723] font-extrabold flex items-center justify-center text-lg shadow-inner">
+          CP
+        </div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg tracking-tight leading-none">ChatterPulse</h1>
+          <p class="text-[11px] text-[#D7CCC8] mt-0.5" id="active-week-label">Active Week: Loading...</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher Tabs -->
+      <nav class="flex items-center bg-[#2C1A12] p-1 rounded-xl border border-[#5D4037]">
+        <button id="tab-manager" class="nav-tab active px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+          Manager Dashboard
+        </button>
+        <button id="tab-upload" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+          Chatter CSV Portal
+        </button>
+        <button id="tab-archive" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+          Past Weeks
+        </button>
+      </nav>
+
+      <!-- Auth & Sync Status Controls -->
+      <div class="flex items-center gap-2">
+        <div class="hidden lg:flex items-center gap-2 text-xs bg-[#4E342E] px-3 py-1.5 rounded-full border border-[#6D4C41]">
+          <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="sync-status-text" class="text-[#EFEBE9] font-medium">Checking Auth...</span>
+        </div>
+        <span id="auth-user-badge" class="hidden md:inline-block text-xs bg-[#5D4037] text-[#EFEBE9] px-3 py-1.5 rounded-full font-medium"></span>
+        <button id="btn-auth-action" class="bg-[#EFEBE9] hover:bg-white text-[#3E2723] text-xs font-bold px-3.5 py-1.5 rounded-full transition">
+          Sign In
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ========================================================= -->
+    <!-- AUTH LOCK SCREEN (SHOWN FOR PROTECTED MANAGER / ARCHIVE)  -->
+    <!-- ========================================================= -->
+    <section id="auth-lock-screen" class="max-w-md mx-auto bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-5 mt-6">
+      <div class="border-b border-[#EFEBE9] pb-4">
+        <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#EFEBE9] text-[#5D4037]">
+          Restricted Manager Access (3 UIDs)
+        </span>
+        <h2 class="text-xl font-bold text-[#3E2723] mt-2">Sign In to Unlock</h2>
+        <p class="text-xs sm:text-sm text-[#6D4C41] mt-1">
+          Only the 3 authorized Firebase UIDs with valid credentials can view or manage the dashboard and weekly archives.
+        </p>
+      </div>
+
+      <form id="form-manager-login" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-[#5D4037] mb-1">Manager Email</label>
+          <input type="email" id="login-email" required placeholder="manager@agency.com" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm text-[#3E2723] focus:outline-none focus:border-[#3E2723]" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-[#5D4037] mb-1">Password</label>
+          <input type="password" id="login-password" required placeholder="••••••••" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm text-[#3E2723] focus:outline-none focus:border-[#3E2723]" />
+        </div>
+        <div id="login-error" class="hidden rounded-xl p-3 text-xs font-semibold bg-red-50 text-red-700 border border-red-200"></div>
+        <button type="submit" id="btn-login-submit" class="w-full bg-[#3E2723] hover:bg-[#5D4037] text-white font-bold py-2.5 rounded-xl text-sm transition">
+          Authenticate & Unlock
+        </button>
+      </form>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 1: MANAGER DASHBOARD                                 -->
+    <!-- ========================================================= -->
+    <section id="view-manager" class="hidden space-y-6">
+
+      <!-- Action Toolbar & Summary Strip -->
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-[#E6DCD5] shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6">
+          <div>
+            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Team Revenue</p>
+            <p id="stat-team-rev" class="text-xl sm:text-2xl font-extrabold text-[#3E2723] mt-0.5">$0</p>
+          </div>
+          <div>
+            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Team Avg Grade</p>
+            <p id="stat-team-avg" class="text-xl sm:text-2xl font-extrabold text-[#3E2723] mt-0.5">0%</p>
+          </div>
+          <div>
+            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Green Tier (71+)</p>
+            <p id="stat-green-count" class="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-0.5">0</p>
+          </div>
+          <div>
+            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Red Alert (0–40)</p>
+            <p id="stat-red-count" class="text-xl sm:text-2xl font-extrabold text-red-600 mt-0.5">0</p>
+          </div>
+        </div>
+
+        <!-- Primary Manager Controls -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="btn-open-add-chatter" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition shadow-sm">
+            + Add Chatter
+          </button>
+          <button id="btn-open-fields-modal" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition">
+            Manage Fields & Targets
+          </button>
+          <button id="btn-local-poll" class="bg-white hover:bg-[#FAF7F5] text-[#5D4037] border border-[#BCAAA4] text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
+            Local 5s CSV: OFF
+          </button>
+          <button id="btn-reset-week" class="bg-[#6D4C41] hover:bg-[#4E342E] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition">
+            End Week & Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter & Glow Legend Bar -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <span class="px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200">0–40%: Red Warning Glow</span>
+          <span class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">41–70%: Yellow Warning Glow</span>
+          <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">71–100%: Green Glow</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input type="text" id="search-chatter" placeholder="Search chatter name..." class="bg-white border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#3E2723] focus:outline-none focus:border-[#5D4037]" />
+          <select id="filter-glow" class="bg-white border border-[#D7CCC8] rounded-xl px-3 py-2 text-xs sm:text-sm text-[#3E2723] focus:outline-none focus:border-[#5D4037]">
+            <option value="all">All Tiers</option>
+            <option value="red">Red Glow (0–40%)</option>
+            <option value="yellow">Yellow Glow (41–70%)</option>
+            <option value="green">Green Glow (71–100%)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Chatter Cards Grid -->
+      <div id="chatter-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 2: CHATTER CSV UPLOAD PORTAL (MULTI-PC)              -->
+    <!-- ========================================================= -->
+    <section id="view-upload" class="hidden max-w-2xl mx-auto space-y-6">
+      <div class="bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-6">
+        <div class="border-b border-[#EFEBE9] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-bold text-[#3E2723]">Chatter Weekly CSV Submission</h2>
+            <p class="text-xs sm:text-sm text-[#6D4C41] mt-1">Select your profile, enter your PIN, and upload your latest CSV stats.</p>
+          </div>
+          <button id="btn-download-template" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] text-xs font-semibold px-3.5 py-2 rounded-xl border border-[#D7CCC8] transition shrink-0">
+            Download CSV Template
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-[#5D4037] mb-1.5">1. Select Your Name</label>
+            <select id="upload-chatter-select" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm text-[#3E2723] focus:outline-none focus:border-[#3E2723]">
+              <option value="">-- Choose Chatter --</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-[#5D4037] mb-1.5">2. Chatter Security PIN</label>
+            <input type="password" id="upload-chatter-pin" maxlength="6" placeholder="Enter your 4-digit PIN" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm text-[#3E2723] focus:outline-none focus:border-[#3E2723]" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-[#5D4037] mb-1.5">3. Upload Your CSV File</label>
+          <label for="chatter-csv-input" class="flex flex-col items-center justify-center border-2 border-dashed border-[#BCAAA4] hover:border-[#3E2723] bg-[#FAF7F5] rounded-2xl p-6 cursor-pointer transition text-center">
+            <span class="text-sm font-semibold text-[#3E2723]">Click to select your .CSV file</span>
+            <span class="text-xs text-[#8D6E63] mt-1">Must match the agency CSV headers for this week</span>
+            <input type="file" id="chatter-csv-input" accept=".csv" class="hidden" />
+          </label>
+        </div>
+
+        <div id="upload-feedback" class="hidden rounded-xl p-4 text-xs sm:text-sm font-medium"></div>
+
+        <div id="upload-preview-box" class="hidden bg-[#FAF7F5] border border-[#D7CCC8] rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-[#5D4037]">Preview Before Submitting</span>
+            <span id="preview-glow-badge" class="px-3 py-1 rounded-full text-xs font-bold">0%</span>
+          </div>
+          <div id="preview-fields-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs"></div>
+          <button id="btn-confirm-csv-submit" class="w-full bg-[#3E2723] hover:bg-[#5D4037] text-white font-bold py-3 rounded-xl transition shadow-sm">
+            Confirm & Sync to Manager Dashboard
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 3: PAST PERFORMANCES ARCHIVE VAULT                   -->
+    <!-- ========================================================= -->
+    <section id="view-archive" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-[#3E2723]">Past Weeks — Full Historical Review</h2>
+          <p class="text-xs text-[#6D4C41]">Every weekly reset preserves full chatter metrics, field marks, glow tiers, benchmarks, and notes.</p>
+        </div>
+        <select id="archive-week-filter" class="bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#3E2723]">
+          <option value="all">All Archived Weeks</option>
+        </select>
+      </div>
+
+      <div id="archive-list" class="space-y-5"></div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 1: ADD NEW CHATTER                                  -->
+  <!-- ========================================================= -->
+  <div id="modal-add-chatter" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 border border-[#D7CCC8] shadow-xl space-y-4">
+      <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+        <h3 class="font-bold text-lg text-[#3E2723]">Add New Chatter</h3>
+        <button data-close-modal="modal-add-chatter" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-lg">&times;</button>
+      </div>
+      <form id="form-add-chatter" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Chatter Name</label>
+          <input type="text" id="new-chatter-name" required placeholder="e.g. Sophia R." class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Assigned Shift / Account</label>
+          <input type="text" id="new-chatter-shift" placeholder="e.g. Night Shift • VIP Page" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Upload Security PIN (4 Digits)</label>
+          <input type="text" id="new-chatter-pin" required maxlength="6" placeholder="e.g. 2489" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="modal-add-chatter" class="px-4 py-2 rounded-xl text-xs font-semibold text-[#6D4C41] bg-[#EFEBE9]">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-[#3E2723] hover:bg-[#5D4037]">Save Chatter</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 2: EDIT CHATTER METRICS & COACHING NOTES            -->
+  <!-- ========================================================= -->
+  <div id="modal-chatter-detail" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 border border-[#D7CCC8] shadow-xl space-y-6">
+      <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+        <div>
+          <h3 id="detail-chatter-name" class="font-bold text-xl text-[#3E2723]">Chatter Details</h3>
+          <p id="detail-chatter-meta" class="text-xs text-[#8D6E63]">Shift & Last Sync Info</p>
+        </div>
+        <button data-close-modal="modal-chatter-detail" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
+      </div>
+
+      <form id="form-edit-metrics" class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-[#5D4037]">Weekly Tracked Metrics (Manual Override)</h4>
+          <span id="detail-live-score" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EFEBE9] text-[#3E2723]">0%</span>
+        </div>
+        <div id="detail-metrics-inputs" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+        <div class="flex justify-end pt-1">
+          <button type="submit" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold px-4 py-2 rounded-xl transition">
+            Update Metrics & Recalculate
+          </button>
+        </div>
+      </form>
+
+      <div class="border-t border-[#EFEBE9] pt-5 space-y-3">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-[#5D4037]">Manager Coaching Notes (Saved to Chatter)</h4>
+        <div class="flex gap-2">
+          <input type="text" id="new-note-input" placeholder="Write a performance note, warning, or praise..." class="flex-1 bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm" />
+          <button type="button" id="btn-add-note" class="bg-[#5D4037] hover:bg-[#3E2723] text-white text-xs font-bold px-4 py-2 rounded-xl shrink-0">
+            Save Note
+          </button>
+        </div>
+        <div id="chatter-notes-list" class="space-y-2 max-h-52 overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 3: MANAGE FIELDS & WEEKLY BENCHMARKS                -->
+  <!-- ========================================================= -->
+  <div id="modal-fields" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 border border-[#D7CCC8] shadow-xl space-y-5">
+      <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+        <div>
+          <h3 class="font-bold text-lg text-[#3E2723]">Tracked Fields & 100% Benchmarks</h3>
+          <p class="text-xs text-[#6D4C41]">Add new fields, delete fields, or adjust the weekly target needed for a 100% mark.</p>
+        </div>
+        <button data-close-modal="modal-fields" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
+      </div>
+
+      <form id="form-add-field" class="bg-[#FAF7F5] p-4 rounded-xl border border-[#E6DCD5] grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+        <div class="sm:col-span-2">
+          <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Field Name</label>
+          <input type="text" id="new-field-label" required placeholder="e.g. Custom Videos Sold" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">100% Target</label>
+          <input type="number" step="any" min="0.01" id="new-field-target" required placeholder="e.g. 15" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Unit ($ / % / none)</label>
+          <div class="flex gap-1.5">
+            <select id="new-field-unit" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2 py-2 text-xs">
+              <option value="">Count</option>
+              <option value="$">$ Dollar</option>
+              <option value="%">% Percent</option>
+            </select>
+            <button type="submit" class="bg-[#3E2723] text-white font-bold px-3 py-2 rounded-lg text-xs shrink-0">Add</button>
+          </div>
+        </div>
+      </form>
+
+      <div id="fields-manager-list" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
