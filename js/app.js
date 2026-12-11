@@ -1,5 +1,5 @@
 // ==========================================================================
-// Main Application Controller — ChatterPulse (Team CSV + sec/min + 3-UID Auth)
+// Main Application Controller — ChatterPulse (Whole-Team CSV + Avg. Response Time)
 // ==========================================================================
 
 import {
@@ -12,9 +12,7 @@ import {
 
 import {
   downloadTeamCsvTemplate,
-  downloadCsvTemplate,
-  parseTeamCsvText,
-  parseChatterCsvText
+  parseTeamCsvText
 } from "./csv-sync.js";
 
 import {
@@ -42,10 +40,65 @@ import {
   subscribeCloudArchives
 } from "./firebase-config.js";
 
+const AVG_RESPONSE_TIME_FIELD = {
+  key: "avg_response_time",
+  label: "Avg. Response Time",
+  target: 60,
+  unit: "sec",
+  lowerIsBetter: true
+};
+
+function ensureDefaultFieldsWithResponseTime(rawFields) {
+  const base =
+    Array.isArray(rawFields) && rawFields.length > 0
+      ? rawFields.map((f) => ({ ...f }))
+      : DEFAULT_FIELDS.map((f) => ({ ...f }));
+
+  const hasResponseTime = base.some(
+    (f) =>
+      f.key === "avg_response_time" ||
+      String(f.label || "").trim().toLowerCase() === "avg. response time"
+  );
+
+  if (!hasResponseTime) {
+    base.push({ ...AVG_RESPONSE_TIME_FIELD });
+  }
+
+  return base;
+}
+
+function hydrateChattersWithDefaults(rawChatters, activeFields) {
+  const source =
+    Array.isArray(rawChatters) && rawChatters.length > 0 ? rawChatters : DEFAULT_CHATTERS;
+
+  return source.map((c, idx) => {
+    const fallbackSample = DEFAULT_CHATTERS[idx]?.metrics || {};
+    const mergedMetrics = {};
+
+    activeFields.forEach((f) => {
+      if (c.metrics && c.metrics[f.key] !== undefined) {
+        mergedMetrics[f.key] = Number(c.metrics[f.key]) || 0;
+      } else if (f.key === "avg_response_time") {
+        mergedMetrics[f.key] = [42, 78, 135][idx] ?? 60;
+      } else {
+        mergedMetrics[f.key] = Number(fallbackSample[f.key] ?? 0);
+      }
+    });
+
+    return {
+      ...c,
+      metrics: mergedMetrics,
+      notes: Array.isArray(c.notes) ? c.notes : []
+    };
+  });
+}
+
+const initialFields = ensureDefaultFieldsWithResponseTime(DEFAULT_FIELDS);
+
 let state = {
   weekLabel: getCurrentWeekLabel(),
-  fields: [...DEFAULT_FIELDS],
-  chatters: [...DEFAULT_CHATTERS],
+  fields: initialFields,
+  chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, initialFields),
   archives: []
 };
 
@@ -57,8 +110,7 @@ let authSession = {
 
 let currentTab = "tab-manager";
 let activeDetailChatterId = null;
-let pendingCsvMetrics = null;
-let pendingCsvChatterId = null;
+let pendingTeamEntries = null;
 let unsubscribeCloudListeners = [];
 
 function setSyncStatus(label, isLive = true) {
@@ -73,7 +125,15 @@ function setSyncStatus(label, isLive = true) {
 function showTeamCsvBanner(message, isError = false) {
   const banner = document.getElementById("team-csv-banner");
   if (!banner) return;
-  banner.classList.remove("hidden", "bg-red-50", "text-red-800", "border-red-200", "bg-emerald-50", "text-emerald-800", "border-emerald-200");
+  banner.classList.remove(
+    "hidden",
+    "bg-red-50",
+    "text-red-800",
+    "border-red-200",
+    "bg-emerald-50",
+    "text-emerald-800",
+    "border-emerald-200"
+  );
   if (isError) {
     banner.classList.add("bg-red-50", "text-red-800", "border-red-200");
   } else {
@@ -184,7 +244,6 @@ function renderAll() {
 
   renderSummaryStats();
   renderChatterGrid();
-  renderUploadChatterDropdown();
   renderFieldsManager();
   renderArchiveView();
   updateTabAndLockVisibility();
@@ -352,20 +411,6 @@ function renderChatterGrid() {
       }
     });
   });
-}
-
-function renderUploadChatterDropdown() {
-  const select = document.getElementById("upload-chatter-select");
-  if (!select) return;
-  const prevValue = select.value;
-  select.innerHTML = `<option value="">-- Choose Chatter --</option>`;
-  state.chatters.forEach((c) => {
-    const opt = document.createElement("option");
-    opt.value = c.id;
-    opt.textContent = c.name;
-    select.appendChild(opt);
-  });
-  if (prevValue) select.value = prevValue;
 }
 
 function renderFieldsManager() {
@@ -595,6 +640,88 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListId, previewCountId, inputId) {
+  const feedback = document.getElementById(bannerId);
+  const previewBox = document.getElementById(previewBoxId);
+  const previewList = document.getElementById(previewListId);
+  const previewCount = document.getElementById(previewCountId);
+
+  const matched = [];
+  const unmatched = [];
+
+  for (const entry of entries) {
+    const target = state.chatters.find(
+      (c) =>
+        c.name.trim().toLowerCase() === entry.chatterName.toLowerCase() ||
+        c.id.toLowerCase() === entry.chatterName.toLowerCase()
+    );
+    if (target) {
+      const simEval = evaluateChatter({ ...target, metrics: entry.metrics }, state.fields);
+      matched.push({ target, entry, simEval });
+    } else {
+      unmatched.push(entry.chatterName);
+    }
+  }
+
+  if (matched.length === 0) {
+    if (feedback) {
+      feedback.className = "rounded-2xl p-4 text-xs sm:text-sm font-semibold border bg-red-50 text-red-800 border-red-200";
+      feedback.textContent = `No CSV chatter names matched your roster (${unmatched.join(", ")}). Add chatters first via "+ Add Chatter".`;
+    }
+    if (inputId) document.getElementById(inputId).value = "";
+    return;
+  }
+
+  if (bannerId === "team-csv-banner") {
+    for (const { target, entry } of matched) {
+      const updated = {
+        ...target,
+        shift: entry.shift || target.shift,
+        metrics: { ...(target.metrics || {}), ...entry.metrics },
+        lastUpdated: new Date().toISOString()
+      };
+      const idx = state.chatters.findIndex((c) => c.id === target.id);
+      if (idx >= 0) state.chatters[idx] = updated;
+      if (isCloudEnabled() && authSession.isAuthorized) {
+        await cloudSaveChatter(updated);
+      }
+    }
+    saveLocalState(state);
+    renderAll();
+    if (inputId) document.getElementById(inputId).value = "";
+    showTeamCsvBanner(
+      unmatched.length > 0
+        ? `Updated ${matched.length} chatter(s). Skipped unmatched: ${unmatched.join(", ")}`
+        : `Team CSV imported! Updated all ${matched.length} chatter(s) on the Manager Dashboard.`,
+      unmatched.length > 0
+    );
+    return;
+  }
+
+  pendingTeamEntries = matched;
+  if (previewCount) previewCount.textContent = `${matched.length} Matched`;
+  if (previewList) {
+    previewList.innerHTML = matched
+      .map(
+        ({ target, simEval }) => `
+        <div class="flex items-center justify-between bg-white p-3 rounded-xl border border-[#E6DCD5]">
+          <span class="font-bold text-[#3E2723]">${escapeHtml(target.name)}</span>
+          <span class="font-extrabold text-[#5D4037]">${simEval.averageScore.toFixed(1)}% • ${simEval.glow.toUpperCase()}</span>
+        </div>
+      `
+      )
+      .join("");
+  }
+  if (feedback) {
+    feedback.className = "rounded-xl p-4 text-xs sm:text-sm font-medium bg-emerald-50 text-emerald-700";
+    feedback.textContent =
+      unmatched.length > 0
+        ? `Ready to apply ${matched.length} chatter(s). Skipped unmatched: ${unmatched.join(", ")}`
+        : `Validated ${matched.length} chatter(s) for whole-team sync.`;
+  }
+  if (previewBox) previewBox.classList.remove("hidden");
+}
+
 // ==========================================================================
 // Event Listeners & Auth Observer Setup
 // ==========================================================================
@@ -657,69 +784,84 @@ function bindEvents() {
   document.getElementById("filter-glow")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
 
-  // Download Whole-Team CSV Template
+  // Manager Dashboard Team CSV Template & Direct Import
   document.getElementById("btn-download-team-template")?.addEventListener("click", () => {
     downloadTeamCsvTemplate(state.chatters, state.fields);
   });
 
-  // Import Whole-Team CSV at Once into Manager Dashboard
   document.getElementById("team-csv-input")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     const text = await file.text();
     const parsed = parseTeamCsvText(text, state.fields);
-    e.target.value = "";
-
     if (!parsed.ok) {
+      e.target.value = "";
       showTeamCsvBanner(`Team CSV Import Failed: ${parsed.error}`, true);
       return;
     }
+    await applyTeamCsvEntries(parsed.entries, "team-csv-banner", null, null, null, "team-csv-input");
+  });
 
-    let updatedCount = 0;
-    const unmatchedNames = [];
+  // Whole-Team CSV Portal Template, Preview & Apply
+  document.getElementById("btn-portal-download-team-template")?.addEventListener("click", () => {
+    downloadTeamCsvTemplate(state.chatters, state.fields);
+  });
 
-    for (const entry of parsed.entries) {
-      const targetChatter = state.chatters.find(
-        (c) =>
-          c.name.trim().toLowerCase() === entry.chatterName.toLowerCase() ||
-          c.id.toLowerCase() === entry.chatterName.toLowerCase()
-      );
+  document.getElementById("portal-team-csv-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    const feedback = document.getElementById("portal-upload-feedback");
+    const previewBox = document.getElementById("portal-preview-box");
+    previewBox.classList.add("hidden");
+    feedback.classList.remove("hidden", "bg-red-50", "text-red-700", "bg-emerald-50", "text-emerald-700");
 
-      if (!targetChatter) {
-        unmatchedNames.push(entry.chatterName);
-        continue;
-      }
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parseTeamCsvText(text, state.fields);
 
-      const updatedChatter = {
-        ...targetChatter,
-        shift: entry.shift || targetChatter.shift,
-        metrics: { ...(targetChatter.metrics || {}), ...entry.metrics },
-        lastUpdated: new Date().toISOString()
-      };
-
-      const idx = state.chatters.findIndex((c) => c.id === targetChatter.id);
-      state.chatters[idx] = updatedChatter;
-      if (isCloudEnabled() && authSession.isAuthorized) {
-        await cloudSaveChatter(updatedChatter);
-      }
-      updatedCount++;
+    if (!parsed.ok) {
+      feedback.classList.add("bg-red-50", "text-red-700");
+      feedback.textContent = parsed.error;
+      e.target.value = "";
+      return;
     }
 
+    await applyTeamCsvEntries(
+      parsed.entries,
+      "portal-upload-feedback",
+      "portal-preview-box",
+      "portal-preview-list",
+      "portal-preview-count",
+      "portal-team-csv-input"
+    );
+  });
+
+  document.getElementById("btn-confirm-portal-team-submit")?.addEventListener("click", async () => {
+    if (!Array.isArray(pendingTeamEntries) || pendingTeamEntries.length === 0) return;
+
+    for (const { target, entry } of pendingTeamEntries) {
+      const updated = {
+        ...target,
+        shift: entry.shift || target.shift,
+        metrics: { ...(target.metrics || {}), ...entry.metrics },
+        lastUpdated: new Date().toISOString()
+      };
+      const idx = state.chatters.findIndex((c) => c.id === target.id);
+      if (idx >= 0) state.chatters[idx] = updated;
+      if (isCloudEnabled() && authSession.isAuthorized) {
+        await cloudSaveChatter(updated);
+      }
+    }
+
+    const appliedCount = pendingTeamEntries.length;
+    pendingTeamEntries = null;
+    document.getElementById("portal-team-csv-input").value = "";
+    document.getElementById("portal-preview-box").classList.add("hidden");
     saveLocalState(state);
     renderAll();
 
-    if (unmatchedNames.length > 0) {
-      showTeamCsvBanner(
-        `Updated ${updatedCount} chatter(s). Skipped unmatched names (add them first via "+ Add Chatter"): ${unmatchedNames.join(", ")}`,
-        true
-      );
-    } else {
-      showTeamCsvBanner(
-        `Team CSV imported! Updated all ${updatedCount} chatter(s) on the Manager Dashboard.`,
-        false
-      );
-    }
+    const feedback = document.getElementById("portal-upload-feedback");
+    feedback.className = "rounded-xl p-4 text-xs sm:text-sm font-medium bg-emerald-50 text-emerald-700";
+    feedback.textContent = `Applied team CSV to ${appliedCount} chatter(s) on the Manager Dashboard.`;
   });
 
   // Add Chatter
@@ -827,101 +969,6 @@ function bindEvents() {
     renderAll();
   });
 
-  // Single Chatter CSV Portal actions
-  document.getElementById("btn-download-template")?.addEventListener("click", () => {
-    const selectedId = document.getElementById("upload-chatter-select")?.value;
-    const selectedChatter = state.chatters.find((c) => c.id === selectedId);
-    downloadCsvTemplate(state.fields, selectedChatter?.name || "Chatter Name");
-  });
-
-  document.getElementById("chatter-csv-input")?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    const chatterId = document.getElementById("upload-chatter-select")?.value;
-    const pinInput = document.getElementById("upload-chatter-pin")?.value.trim();
-    const feedback = document.getElementById("upload-feedback");
-    const previewBox = document.getElementById("upload-preview-box");
-
-    previewBox.classList.add("hidden");
-    feedback.classList.remove("hidden", "bg-red-50", "text-red-700", "bg-emerald-50", "text-emerald-700");
-
-    if (!chatterId) {
-      feedback.classList.add("bg-red-50", "text-red-700");
-      feedback.textContent = "Please select your chatter name first.";
-      e.target.value = "";
-      return;
-    }
-
-    const chatter = state.chatters.find((c) => c.id === chatterId);
-    if (!chatter || (chatter.pin && chatter.pin !== pinInput)) {
-      feedback.classList.add("bg-red-50", "text-red-700");
-      feedback.textContent = "Invalid chatter PIN. Check your assigned PIN and try again.";
-      e.target.value = "";
-      return;
-    }
-
-    if (!file) return;
-    const text = await file.text();
-    const parsed = parseChatterCsvText(text, state.fields);
-
-    if (!parsed.ok) {
-      feedback.classList.add("bg-red-50", "text-red-700");
-      feedback.textContent = parsed.error;
-      e.target.value = "";
-      return;
-    }
-
-    pendingCsvChatterId = chatterId;
-    pendingCsvMetrics = parsed.metrics;
-
-    const previewEval = evaluateChatter({ ...chatter, metrics: parsed.metrics }, state.fields);
-    const badge = document.getElementById("preview-glow-badge");
-    badge.textContent = `${previewEval.averageScore.toFixed(1)}% • ${previewEval.glow.toUpperCase()}`;
-    badge.className =
-      previewEval.glow === "green"
-        ? "px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800"
-        : previewEval.glow === "yellow"
-        ? "px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800"
-        : "px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800";
-
-    const grid = document.getElementById("preview-fields-grid");
-    grid.innerHTML = state.fields
-      .map(
-        (f) => `
-        <div class="bg-white p-2.5 rounded-lg border border-[#E6DCD5]">
-          <span class="block text-[10px] font-bold text-[#8D6E63]">${escapeHtml(f.label)}</span>
-          <span class="font-bold text-[#3E2723]">${formatMetricValue(parsed.metrics[f.key], f.unit)}</span>
-        </div>
-      `
-      )
-      .join("");
-
-    feedback.classList.add("bg-emerald-50", "text-emerald-700");
-    feedback.textContent = `CSV validated for ${chatter.name}. Review your preview and click Confirm to sync.`;
-    previewBox.classList.remove("hidden");
-  });
-
-  document.getElementById("btn-confirm-csv-submit")?.addEventListener("click", async () => {
-    if (!pendingCsvChatterId || !pendingCsvMetrics) return;
-    const chatter = state.chatters.find((c) => c.id === pendingCsvChatterId);
-    if (!chatter) return;
-
-    await upsertChatter({
-      ...chatter,
-      metrics: { ...chatter.metrics, ...pendingCsvMetrics },
-      lastUpdated: new Date().toISOString()
-    });
-
-    pendingCsvChatterId = null;
-    pendingCsvMetrics = null;
-    document.getElementById("chatter-csv-input").value = "";
-    document.getElementById("upload-chatter-pin").value = "";
-    document.getElementById("upload-preview-box").classList.add("hidden");
-
-    const feedback = document.getElementById("upload-feedback");
-    feedback.className = "rounded-xl p-4 text-xs sm:text-sm font-medium bg-emerald-50 text-emerald-700";
-    feedback.textContent = `Submitted! ${chatter.name}'s metrics are now live.`;
-  });
-
   // Full Weekly Reset -> Saves Everything to Past Weeks & Resets Active Metrics
   document.getElementById("btn-reset-week")?.addEventListener("click", async () => {
     if (!confirm("Archive ALL weekly data, fields, grades, and notes into Past Weeks, then reset active weekly metrics to 0?")) {
@@ -957,8 +1004,9 @@ function startCloudSubscriptions() {
 
   unsubscribeCloudListeners.push(
     subscribeCloudConfig((cfg) => {
-      if (cfg.fields) state.fields = cfg.fields;
+      if (cfg.fields) state.fields = ensureDefaultFieldsWithResponseTime(cfg.fields);
       if (cfg.weekLabel) state.weekLabel = cfg.weekLabel;
+      state.chatters = hydrateChattersWithDefaults(state.chatters, state.fields);
       saveLocalState(state);
       renderAll();
     })
@@ -967,7 +1015,7 @@ function startCloudSubscriptions() {
   unsubscribeCloudListeners.push(
     subscribeCloudChatters((cloudChatters) => {
       if (cloudChatters.length > 0) {
-        state.chatters = cloudChatters;
+        state.chatters = hydrateChattersWithDefaults(cloudChatters, state.fields);
         saveLocalState(state);
         renderAll();
       }
@@ -985,14 +1033,22 @@ function startCloudSubscriptions() {
 
 async function init() {
   const saved = loadLocalState();
+  const resolvedFields = ensureDefaultFieldsWithResponseTime(saved?.fields);
+
   if (saved) {
     state = {
       weekLabel: saved.weekLabel || getCurrentWeekLabel(),
-      fields: Array.isArray(saved.fields) && saved.fields.length > 0 ? saved.fields : [...DEFAULT_FIELDS],
-      chatters: Array.isArray(saved.chatters) ? saved.chatters : [...DEFAULT_CHATTERS],
+      fields: resolvedFields,
+      chatters: hydrateChattersWithDefaults(saved.chatters, resolvedFields),
       archives: Array.isArray(saved.archives) ? saved.archives : []
     };
   } else {
+    state = {
+      weekLabel: getCurrentWeekLabel(),
+      fields: resolvedFields,
+      chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, resolvedFields),
+      archives: []
+    };
     saveLocalState(state);
   }
 
@@ -1000,7 +1056,13 @@ async function init() {
   renderAll();
 
   subscribeLocalUpdates((incoming) => {
-    state = { ...state, ...incoming };
+    const nextFields = ensureDefaultFieldsWithResponseTime(incoming.fields || state.fields);
+    state = {
+      ...state,
+      ...incoming,
+      fields: nextFields,
+      chatters: hydrateChattersWithDefaults(incoming.chatters || state.chatters, nextFields)
+    };
     renderAll();
   });
 
