@@ -1,5 +1,5 @@
 // ==========================================================================
-// Main Application Controller — ChatterPulse (Whole-Team CSV + Avg. Response Time)
+// Main Application Controller — ChatterPulse (Export CSV + Team Sync + Auth)
 // ==========================================================================
 
 import {
@@ -12,7 +12,8 @@ import {
 
 import {
   downloadTeamCsvTemplate,
-  parseTeamCsvText
+  parseTeamCsvText,
+  cleanMemberName
 } from "./csv-sync.js";
 
 import {
@@ -43,7 +44,7 @@ import {
 const AVG_RESPONSE_TIME_FIELD = {
   key: "avg_response_time",
   label: "Avg. Response Time",
-  target: 60,
+  target: 120,
   unit: "sec",
   lowerIsBetter: true
 };
@@ -90,6 +91,22 @@ function hydrateChattersWithDefaults(rawChatters, activeFields) {
       metrics: mergedMetrics,
       notes: Array.isArray(c.notes) ? c.notes : []
     };
+  });
+}
+
+function findMatchingChatter(chatters, entry) {
+  const targetClean = cleanMemberName(entry.chatterName).toLowerCase();
+  const targetRaw = String(entry.rawMember || "").trim().toLowerCase();
+
+  return chatters.find((c) => {
+    const existingClean = cleanMemberName(c.name).toLowerCase();
+    const existingRaw = String(c.name || "").trim().toLowerCase();
+    return (
+      existingClean === targetClean ||
+      existingRaw === targetClean ||
+      existingRaw === targetRaw ||
+      c.id.toLowerCase() === targetClean
+    );
   });
 }
 
@@ -233,10 +250,6 @@ async function removeChatter(chatterId) {
   }
   renderAll();
 }
-
-// ==========================================================================
-// Rendering Functions
-// ==========================================================================
 
 function renderAll() {
   const weekEl = document.getElementById("active-week-label");
@@ -650,11 +663,7 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
   const unmatched = [];
 
   for (const entry of entries) {
-    const target = state.chatters.find(
-      (c) =>
-        c.name.trim().toLowerCase() === entry.chatterName.toLowerCase() ||
-        c.id.toLowerCase() === entry.chatterName.toLowerCase()
-    );
+    const target = findMatchingChatter(state.chatters, entry);
     if (target) {
       const simEval = evaluateChatter({ ...target, metrics: entry.metrics }, state.fields);
       matched.push({ target, entry, simEval });
@@ -722,10 +731,6 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
   if (previewBox) previewBox.classList.remove("hidden");
 }
 
-// ==========================================================================
-// Event Listeners & Auth Observer Setup
-// ==========================================================================
-
 function bindEvents() {
   const tabs = ["tab-manager", "tab-upload", "tab-archive"];
   tabs.forEach((tabId) => {
@@ -784,7 +789,6 @@ function bindEvents() {
   document.getElementById("filter-glow")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
 
-  // Manager Dashboard Team CSV Template & Direct Import
   document.getElementById("btn-download-team-template")?.addEventListener("click", () => {
     downloadTeamCsvTemplate(state.chatters, state.fields);
   });
@@ -802,7 +806,6 @@ function bindEvents() {
     await applyTeamCsvEntries(parsed.entries, "team-csv-banner", null, null, null, "team-csv-input");
   });
 
-  // Whole-Team CSV Portal Template, Preview & Apply
   document.getElementById("btn-portal-download-team-template")?.addEventListener("click", () => {
     downloadTeamCsvTemplate(state.chatters, state.fields);
   });
@@ -864,7 +867,6 @@ function bindEvents() {
     feedback.textContent = `Applied team CSV to ${appliedCount} chatter(s) on the Manager Dashboard.`;
   });
 
-  // Add Chatter
   document.getElementById("btn-open-add-chatter")?.addEventListener("click", () => {
     document.getElementById("modal-add-chatter").classList.remove("hidden");
   });
@@ -895,7 +897,6 @@ function bindEvents() {
     document.getElementById("modal-add-chatter").classList.add("hidden");
   });
 
-  // Save edited metrics from detail modal
   document.getElementById("form-edit-metrics")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!activeDetailChatterId) return;
@@ -917,7 +918,6 @@ function bindEvents() {
     });
   });
 
-  // Add coaching note
   document.getElementById("btn-add-note")?.addEventListener("click", async () => {
     if (!activeDetailChatterId) return;
     const input = document.getElementById("new-note-input");
@@ -932,7 +932,6 @@ function bindEvents() {
     await upsertChatter(updated);
   });
 
-  // Manage Fields modal + Add new field with sec / min / lowerIsBetter
   document.getElementById("btn-open-fields-modal")?.addEventListener("click", () => {
     renderFieldsManager();
     document.getElementById("modal-fields").classList.remove("hidden");
@@ -969,7 +968,6 @@ function bindEvents() {
     renderAll();
   });
 
-  // Full Weekly Reset -> Saves Everything to Past Weeks & Resets Active Metrics
   document.getElementById("btn-reset-week")?.addEventListener("click", async () => {
     if (!confirm("Archive ALL weekly data, fields, grades, and notes into Past Weeks, then reset active weekly metrics to 0?")) {
       return;

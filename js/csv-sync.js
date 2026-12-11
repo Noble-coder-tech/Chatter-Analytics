@@ -1,11 +1,28 @@
 // ==========================================================================
-// Team CSV Template, Multi-Chatter Team CSV Parser & Single-Chatter CSV Helper
+// Team CSV Template, Export Parser (Time/Currency/Prefixes) & Single Helper
 // ==========================================================================
 
-/**
- * Downloads a whole-team CSV with one row per existing chatter so you can
- * edit all chatters in one file and import them back at once.
- */
+const HEADER_ALIASES = {
+  member: "chatter_name",
+  chatter_name: "chatter_name",
+  name: "chatter_name",
+  chatter: "chatter_name",
+  accounts_ids: "accounts_ids",
+  account_ids: "accounts_ids",
+  shift: "shift",
+  total_revenue: "total_revenue",
+  avg_revenue_per_chat: "avg_rev_per_chat",
+  avg_rev_per_chat: "avg_rev_per_chat",
+  apc: "apc",
+  apv: "apv",
+  arppu: "arppu",
+  ppv_open_rate: "ppv_open_rate",
+  total_messages_sent: "total_messages_sent",
+  total_chats: "total_chats",
+  words: "words",
+  avg_response_time: "avg_response_time"
+};
+
 export function downloadTeamCsvTemplate(chatters, fields) {
   const headers = ["chatter_name", "shift", ...fields.map((f) => f.key)];
 
@@ -27,9 +44,6 @@ export function downloadTeamCsvTemplate(chatters, fields) {
   URL.revokeObjectURL(url);
 }
 
-/**
- * Downloads a single-chatter CSV template for the Chatter CSV Portal.
- */
 export function downloadCsvTemplate(fields, sampleChatterName = "Chatter Name") {
   const headers = ["chatter_name", ...fields.map((f) => f.key)];
   const sampleRow = [
@@ -83,30 +97,96 @@ function splitCsvLine(line) {
   return result;
 }
 
-function normalizeHeader(h) {
-  return String(h || "")
+export function normalizeHeader(h) {
+  const slug = String(h || "")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_|_$/g, "");
+  return HEADER_ALIASES[slug] || slug;
 }
 
-function parseNumericMetric(rawVal) {
-  if (rawVal === undefined || rawVal === null) return NaN;
-  const cleaned = String(rawVal)
-    .trim()
-    .replace(/[$,%]/g, "")
-    .replace(/\b(sec|secs|seconds|min|mins|minutes)\b/gi, "")
+/**
+ * Strips leading numeric prefixes like "162119. RODDY CROWN" -> "RODDY CROWN".
+ */
+export function cleanMemberName(rawName) {
+  return String(rawName || "")
+    .replace(/^\d+\.\s*/, "")
+    .replace(/\s+/g, " ")
     .trim();
-  if (cleaned === "") return NaN;
+}
+
+/**
+ * Parses numbers, currencies ("$ 1,070.61"), percentages ("62%"),
+ * dashes ("-"), and durations ("1m 46s", "21m 3s", "52s", "2h 10m").
+ */
+function parseFlexibleValue(rawVal, field = null) {
+  if (rawVal === undefined || rawVal === null) return 0;
+  const str = String(rawVal).trim();
+  if (str === "" || str === "-" || str === "—" || str.toLowerCase() === "n/a") {
+    return 0;
+  }
+
+  // Check duration pattern like "21m 3s", "1m 46s", "52s", "1d 19h 20m"
+  const hasTimeUnits = /\b\d+\s*(d|h|m|s|min|mins|sec|secs)\b/i.test(str);
+  if (hasTimeUnits) {
+    let totalSeconds = 0;
+    const days = str.match(/(\d+(?:\.\d+)?)\s*d\b/i);
+    const hours = str.match(/(\d+(?:\.\d+)?)\s*h\b/i);
+    const mins = str.match(/(\d+(?:\.\d+)?)\s*(?:m|min|mins)\b/i);
+    const secs = str.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs)\b/i);
+
+    if (days) totalSeconds += Number(days[1]) * 86400;
+    if (hours) totalSeconds += Number(hours[1]) * 3600;
+    if (mins) totalSeconds += Number(mins[1]) * 60;
+    if (secs) totalSeconds += Number(secs[1]);
+
+    if (field?.unit === "min") {
+      return Number((totalSeconds / 60).toFixed(2));
+    }
+    return Number(totalSeconds.toFixed(2));
+  }
+
+  const cleaned = str.replace(/[$%,]/g, "").replace(/\s+/g, "").trim();
   const num = Number(cleaned);
   return Number.isFinite(num) && num >= 0 ? num : NaN;
 }
 
-/**
- * Parses a multi-row Team CSV where each row contains a chatter's name
- * (column `chatter_name`, `name`, or `chatter`) and their metric columns.
- */
+function hydrateDerivedMetrics(metrics, rawRowMap = {}) {
+  const out = { ...metrics };
+  const rev = Number(out.total_revenue || 0);
+  const chats = Number(out.total_chats || 0);
+  const apc = Number(out.apc || 0);
+
+  if ((!out.avg_rev_per_chat || Number(out.avg_rev_per_chat) === 0) && rev > 0 && chats > 0) {
+    out.avg_rev_per_chat = Number((rev / chats).toFixed(2));
+  }
+
+  if ((!out.arppu || Number(out.arppu) === 0) && rev > 0 && apc > 0) {
+    out.arppu = Number((rev / apc).toFixed(2));
+  }
+
+  const purchases = parseFlexibleValue(
+    rawRowMap.transactions ?? rawRowMap.number_of_purchases ?? rawRowMap.purchases
+  );
+  if ((!out.apv || Number(out.apv) === 0) && rev > 0 && Number.isFinite(purchases) && purchases > 0) {
+    out.apv = Number((rev / purchases).toFixed(2));
+  }
+
+  const sentPpv = parseFlexibleValue(rawRowMap.ppv_sent ?? rawRowMap.sent_ppvs);
+  const soldPpv = parseFlexibleValue(rawRowMap.ppv_sold ?? rawRowMap.unlocked_ppvs);
+  if (
+    (!out.ppv_open_rate || Number(out.ppv_open_rate) === 0) &&
+    Number.isFinite(sentPpv) &&
+    sentPpv > 0 &&
+    Number.isFinite(soldPpv)
+  ) {
+    out.ppv_open_rate = Number(((soldPpv / sentPpv) * 100).toFixed(2));
+  }
+
+  return out;
+}
+
 export function parseTeamCsvText(csvText, fields) {
   const lines = String(csvText || "")
     .split(/\r?\n/)
@@ -122,80 +202,81 @@ export function parseTeamCsvText(csvText, fields) {
 
   const headers = splitCsvLine(lines[0]).map(normalizeHeader);
   const nameColIndex = headers.findIndex((h) =>
-    ["chatter_name", "name", "chatter", "chatter_id"].includes(h)
+    ["chatter_name", "member", "name", "chatter", "chatter_id"].includes(h)
   );
 
   if (nameColIndex === -1) {
     return {
       ok: false,
-      error: 'Missing name column. Include a "chatter_name" or "name" column in row 1.'
+      error: 'Missing name column. Include "Member" or "chatter_name" in row 1.'
     };
   }
 
-  const shiftColIndex = headers.findIndex((h) => ["shift", "account", "page"].includes(h));
+  const shiftColIndex = headers.findIndex((h) =>
+    ["shift", "accounts_ids", "account_ids", "account", "page"].includes(h)
+  );
+
   const entries = [];
   const errors = [];
 
   for (let r = 1; r < lines.length; r++) {
     const cells = splitCsvLine(lines[r]);
-    const rawName = String(cells[nameColIndex] || "").trim();
-    if (!rawName) continue;
+    const rawMember = String(cells[nameColIndex] || "").trim();
+    if (!rawMember) continue;
 
+    // Skip summary rows at bottom of agency exports
+    const lowerMember = rawMember.toLowerCase();
+    if (lowerMember === "average" || lowerMember === "total" || lowerMember === "totals") {
+      continue;
+    }
+
+    const cleanedName = cleanMemberName(rawMember);
     const rowMap = {};
     headers.forEach((col, idx) => {
       rowMap[col] = cells[idx];
     });
 
-    const metrics = {};
-    const missingOrBad = [];
+    const rawMetrics = {};
+    const badFields = [];
 
     for (const field of fields) {
-      // Match either exact key or slugified label
       const slugLabel = normalizeHeader(field.label);
-      const rawMetric = rowMap[field.key] !== undefined ? rowMap[field.key] : rowMap[slugLabel];
-      const numVal = parseNumericMetric(rawMetric);
+      const cellValue =
+        rowMap[field.key] !== undefined ? rowMap[field.key] : rowMap[slugLabel];
 
-      if (Number.isNaN(numVal)) {
-        missingOrBad.push(field.label);
+      const parsedVal = parseFlexibleValue(cellValue, field);
+      if (Number.isNaN(parsedVal)) {
+        badFields.push(field.label);
       } else {
-        metrics[field.key] = numVal;
+        rawMetrics[field.key] = parsedVal;
       }
     }
 
-    if (missingOrBad.length > 0) {
-      errors.push(`Row ${r + 1} (${rawName}): invalid/missing ${missingOrBad.join(", ")}`);
+    if (badFields.length > 0) {
+      errors.push(`Row ${r + 1} (${cleanedName}): invalid value in ${badFields.join(", ")}`);
     } else {
+      const shiftVal =
+        shiftColIndex >= 0 ? String(cells[shiftColIndex] || "").trim() : "";
       entries.push({
-        chatterName: rawName,
-        shift: shiftColIndex >= 0 ? String(cells[shiftColIndex] || "").trim() : "",
-        metrics
+        rawMember,
+        chatterName: cleanedName,
+        shift: shiftVal ? `Acct ${shiftVal}` : "",
+        metrics: hydrateDerivedMetrics(rawMetrics, rowMap)
       });
     }
   }
 
   if (errors.length > 0) {
-    return {
-      ok: false,
-      error: errors.join(" | ")
-    };
+    return { ok: false, error: errors.join(" | ") };
   }
 
   if (entries.length === 0) {
-    return {
-      ok: false,
-      error: "No valid chatter rows found in the CSV file."
-    };
+    return { ok: false, error: "No valid chatter rows found in the CSV file." };
   }
 
-  return {
-    ok: true,
-    entries
-  };
+  return { ok: true, entries };
 }
 
-/**
- * Parses a single chatter's CSV upload from the Chatter CSV Portal.
- */
 export function parseChatterCsvText(csvText, fields) {
   const lines = String(csvText || "")
     .split(/\r?\n/)
@@ -210,55 +291,42 @@ export function parseChatterCsvText(csvText, fields) {
   }
 
   const firstRowCols = splitCsvLine(lines[0]).map(normalizeHeader);
-  const parsedMetrics = {};
-  const missingFields = [];
+  const rawMetrics = {};
+  const badFields = [];
+  const rowMap = {};
 
   if (firstRowCols[0] === "field" && firstRowCols[1] === "value") {
-    const kvMap = {};
     for (let i = 1; i < lines.length; i++) {
       const [k, v] = splitCsvLine(lines[i]);
-      if (k) {
-        kvMap[normalizeHeader(k)] = parseNumericMetric(v);
-      }
-    }
-
-    for (const field of fields) {
-      const slugLabel = normalizeHeader(field.label);
-      const val = kvMap[field.key] !== undefined ? kvMap[field.key] : kvMap[slugLabel];
-      if (Number.isNaN(val)) {
-        missingFields.push(field.label);
-      } else {
-        parsedMetrics[field.key] = val;
-      }
+      if (k) rowMap[normalizeHeader(k)] = v;
     }
   } else {
     const secondRowCols = splitCsvLine(lines[1]);
-    const rowMap = {};
     firstRowCols.forEach((colName, idx) => {
       rowMap[colName] = secondRowCols[idx];
     });
+  }
 
-    for (const field of fields) {
-      const slugLabel = normalizeHeader(field.label);
-      const rawVal = rowMap[field.key] !== undefined ? rowMap[field.key] : rowMap[slugLabel];
-      const numVal = parseNumericMetric(rawVal);
-      if (Number.isNaN(numVal)) {
-        missingFields.push(field.label);
-      } else {
-        parsedMetrics[field.key] = numVal;
-      }
+  for (const field of fields) {
+    const slugLabel = normalizeHeader(field.label);
+    const rawVal = rowMap[field.key] !== undefined ? rowMap[field.key] : rowMap[slugLabel];
+    const parsedVal = parseFlexibleValue(rawVal, field);
+    if (Number.isNaN(parsedVal)) {
+      badFields.push(field.label);
+    } else {
+      rawMetrics[field.key] = parsedVal;
     }
   }
 
-  if (missingFields.length > 0) {
+  if (badFields.length > 0) {
     return {
       ok: false,
-      error: `Missing or invalid numeric values for: ${missingFields.join(", ")}`
+      error: `Invalid value found in: ${badFields.join(", ")}`
     };
   }
 
   return {
     ok: true,
-    metrics: parsedMetrics
+    metrics: hydrateDerivedMetrics(rawMetrics, rowMap)
   };
 }
