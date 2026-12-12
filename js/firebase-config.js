@@ -32,9 +32,9 @@ const firebaseConfig = {
 
 // 2. Full-Access Manager UIDs (can view, add, edit, delete, group, import, reset)
 export const ADMIN_MANAGER_UIDS = [
-  "VzjkQE84Exa3i7KuH33mnNJz4kf",
-        "dkiWgHohSqhQysCPbQaNBbenJgn",
-        "rdyC06x6UsMuUXIYxNnTpla9TVh"
+  "VzjkQE84Exa3i7KuH33mnNJz4kf", 
+  "dkiWgHohSqhQysCPbQaNBbenJgn",
+  "rdyC06x6UsMuUXIYxNnTpla9TVh"
 ];
 
 // 3. Read-Only Viewer UID (can view Manager Dashboard, Groups & Past Weeks analytics only)
