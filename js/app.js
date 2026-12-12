@@ -1,7 +1,7 @@
 // ==========================================================================
 // Main Application Controller — ChatterPulse
 // (4-Tier Grading 0-39/40-69/70-84/85-100 + Custom Tier Labels/Colors
-//  + Side-by-Side Comparison + Streak & Trend Tracking + Multi-Group Targets)
+//  + Side-by-Side Comparison + PNG Snapshot Export + Streak & Trend Tracking)
 // ==========================================================================
 
 import {
@@ -638,7 +638,7 @@ function renderChatterGrid() {
 }
 
 // ==========================================================================
-// Side-by-Side Chatter Comparison View
+// Side-by-Side Chatter Comparison View & PNG Snapshot Export
 // ==========================================================================
 
 function ensureCompareSelections() {
@@ -772,22 +772,121 @@ function renderCompareView() {
     .join("");
 
   container.innerHTML = `
-    <div class="overflow-x-auto">
-      <table class="w-full border-collapse">
-        <thead class="bg-[#FAF7F5]">
-          <tr>
-            <th class="p-4 text-left text-xs font-extrabold uppercase tracking-wider text-[#5D4037] w-48">
-              Tracked Metric
-            </th>
-            ${headerCells}
-          </tr>
-        </thead>
-        <tbody>
-          ${metricRows}
-        </tbody>
-      </table>
+    <div id="compare-snapshot-area" class="bg-white">
+      <div class="px-4 py-3 bg-[#3E2723] text-white flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-[#D7CCC8] text-[#3E2723] font-extrabold text-xs">CP</span>
+          <span class="font-bold text-xs sm:text-sm">ChatterPulse — Side-by-Side Comparison</span>
+        </div>
+        <span class="text-[11px] text-[#D7CCC8]">${escapeHtml(state.weekLabel)}</span>
+      </div>
+      <div id="compare-table-scroll" class="overflow-x-auto">
+        <table class="w-full border-collapse">
+          <thead class="bg-[#FAF7F5]">
+            <tr>
+              <th class="p-4 text-left text-xs font-extrabold uppercase tracking-wider text-[#5D4037] w-48">
+                Tracked Metric
+              </th>
+              ${headerCells}
+            </tr>
+          </thead>
+          <tbody>
+            ${metricRows}
+          </tbody>
+        </table>
+      </div>
     </div>
   `;
+}
+
+async function downloadComparisonSnapshot() {
+  const snapshotArea = document.getElementById("compare-snapshot-area");
+  const scrollWrapper = document.getElementById("compare-table-scroll");
+  const btn = document.getElementById("btn-download-compare-png");
+
+  if (!snapshotArea) {
+    alert("Select at least 2 chatters to compare before downloading an image.");
+    return;
+  }
+
+  if (typeof window.html2canvas !== "function") {
+    alert("Image export library is still loading. Please check your connection and try again.");
+    return;
+  }
+
+  const originalBtnHtml = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span>Capturing Image...</span>`;
+  }
+
+  // Clone offscreen at full table width so mobile horizontal scroll never cuts off columns
+  const fullWidth = Math.max(snapshotArea.scrollWidth, scrollWrapper?.scrollWidth || 860, 820);
+  const clone = snapshotArea.cloneNode(true);
+  clone.style.position = "fixed";
+  clone.style.left = "-10000px";
+  clone.style.top = "0";
+  clone.style.width = `${fullWidth}px`;
+  clone.style.backgroundColor = "#FFFFFF";
+  clone.style.borderRadius = "16px";
+  clone.style.overflow = "hidden";
+
+  const cloneScroll = clone.querySelector("#compare-table-scroll");
+  if (cloneScroll) {
+    cloneScroll.style.overflow = "visible";
+    cloneScroll.style.width = `${fullWidth}px`;
+  }
+
+  document.body.appendChild(clone);
+
+  try {
+    const canvas = await window.html2canvas(clone, {
+      scale: 2,
+      backgroundColor: "#FFFFFF",
+      useCORS: true,
+      logging: false
+    });
+
+    const selectedNames = compareIds
+      .filter(Boolean)
+      .map((id) => state.chatters.find((c) => c.id === id)?.name)
+      .filter(Boolean)
+      .map((name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-"))
+      .join("-vs-");
+
+    const fileName = `chatter-comparison-${selectedNames || Date.now()}.png`;
+
+    await new Promise((resolve) => {
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          const link = document.createElement("a");
+          link.download = fileName;
+          link.href = canvas.toDataURL("image/png");
+          link.click();
+          resolve();
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        resolve();
+      }, "image/png");
+    });
+  } catch (err) {
+    console.error("Failed to generate comparison PNG:", err);
+    alert("Could not generate image snapshot. Please try again.");
+  } finally {
+    clone.remove();
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalBtnHtml;
+    }
+  }
 }
 
 // ==========================================================================
@@ -1398,7 +1497,7 @@ function bindEvents() {
   document.getElementById("filter-trend")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
 
-  // Side-by-Side Comparison Controls
+  // Side-by-Side Comparison Controls + PNG Snapshot Download
   for (let i = 0; i < 3; i++) {
     document.getElementById(`compare-select-${i}`)?.addEventListener("change", (e) => {
       compareIds[i] = e.target.value;
@@ -1429,6 +1528,10 @@ function bindEvents() {
     compareIds = [sorted[0] || "", sorted[1] || "", sorted[2] || ""];
     renderCompareView();
   });
+
+  document
+    .getElementById("btn-download-compare-png")
+    ?.addEventListener("click", downloadComparisonSnapshot);
 
   // Custom Tier Labels & Colors Modal
   document.getElementById("btn-open-tiers-modal")?.addEventListener("click", openTierSettingsModal);
