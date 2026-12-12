@@ -1,97 +1,67 @@
 /* ==========================================================================
-   ChatterPulse — Brown & White Analytics Theme + Glow States
+   ChatterPulse — Brown & White Theme + 4-Tier Customizable Warning Glows
    ========================================================================== */
 
-:root {
-  --bg-page: #FAF7F5;
-  --bg-card: #FFFFFF;
-  --bg-soft: #EFEBE9;
-  --border-brown: #E6DCD5;
-  --border-strong: #BCAAA4;
-  --brown-dark: #2C1A12;
-  --brown-espresso: #3E2723;
-  --brown-saddle: #5D4037;
-  --brown-caramel: #8D6E63;
-}
-
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background-color: var(--bg-page);
-  color: var(--brown-dark);
-  overflow-x: hidden;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: #FAF7F5;
+  color: #2C1A12;
 }
 
-/* Active Navigation Tab Styling */
+/* Navigation Tabs */
 .nav-tab {
   color: #D7CCC8;
 }
 
 .nav-tab:hover {
   color: #FFFFFF;
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 .nav-tab.active {
-  background-color: #FFFFFF;
-  color: var(--brown-espresso);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  background-color: #EFEBE9;
+  color: #3E2723;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
-/* ==========================================================================
-   Score-Based Warning Glow Tiers (0-40% Red | 41-70% Yellow | 71-100% Green)
-   ========================================================================== */
+/* Base Chatter Card */
 .chatter-card {
-  background-color: var(--bg-card);
+  background-color: #FFFFFF;
   border-radius: 1rem;
-  transition: transform 0.2s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  transition: transform 0.18s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
 
 .chatter-card:hover {
   transform: translateY(-2px);
 }
 
-/* 0% - 40%: Red Warning Glow */
+/* 0–39%: Default Red Glow */
 .glow-red {
-  border: 1.5px solid #EF4444;
-  box-shadow:
-    0 0 18px rgba(239, 68, 68, 0.35),
-    0 0 4px rgba(239, 68, 68, 0.2),
-    inset 0 0 12px rgba(239, 68, 68, 0.08);
-  animation: pulseRed 2.8s infinite ease-in-out;
+  border: 2px solid #EF4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14), 0 10px 24px -4px rgba(220, 38, 38, 0.26);
 }
 
-/* 41% - 70%: Yellow Warning Glow */
+/* 40–69%: Default Yellow Glow */
 .glow-yellow {
-  border: 1.5px solid #EAB308;
-  box-shadow:
-    0 0 18px rgba(234, 179, 8, 0.35),
-    0 0 4px rgba(234, 179, 8, 0.2),
-    inset 0 0 12px rgba(234, 179, 8, 0.08);
+  border: 2px solid #F59E0B;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15), 0 10px 24px -4px rgba(217, 119, 6, 0.24);
 }
 
-/* 71% - 100%: Green Glow */
+/* 70–84%: Default Green Glow */
 .glow-green {
-  border: 1.5px solid #22C55E;
-  box-shadow:
-    0 0 18px rgba(34, 197, 94, 0.32),
-    0 0 4px rgba(34, 197, 94, 0.18),
-    inset 0 0 12px rgba(34, 197, 94, 0.07);
+  border: 2px solid #10B981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15), 0 10px 24px -4px rgba(5, 150, 105, 0.24);
 }
 
-@keyframes pulseRed {
-  0%, 100% {
-    box-shadow:
-      0 0 16px rgba(239, 68, 68, 0.35),
-      inset 0 0 10px rgba(239, 68, 68, 0.07);
-  }
-  50% {
-    box-shadow:
-      0 0 24px rgba(239, 68, 68, 0.52),
-      inset 0 0 14px rgba(239, 68, 68, 0.12);
-  }
+/* 85–100%: Default Blue Glow */
+.glow-blue {
+  border: 2px solid #2563EB;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16), 0 10px 24px -4px rgba(29, 78, 216, 0.28);
 }
 
-/* Progress Bar Track & Fill */
+/* Metric Progress Bars */
 .mark-track {
+  width: 100%;
   height: 6px;
   background-color: #EFEBE9;
   border-radius: 9999px;
@@ -101,10 +71,10 @@ body {
 .mark-fill {
   height: 100%;
   border-radius: 9999px;
-  transition: width 0.3s ease;
+  transition: width 0.35s ease;
 }
 
-/* Custom Scrollbar for Notes & Modals */
+/* Subtle Custom Scrollbar for Card Metric Lists */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -115,10 +85,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #BCAAA4;
+  background: #D7CCC8;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #8D6E63;
+  background: #A1887F;
 }

@@ -15,7 +15,7 @@
   <!-- Top Navigation Bar -->
   <header class="sticky top-0 z-40 bg-[#3E2723] text-white shadow-md border-b border-[#5D4037]">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3 shrink-0">
         <div class="w-9 h-9 rounded-lg bg-[#D7CCC8] text-[#3E2723] font-extrabold flex items-center justify-center text-lg shadow-inner">
           CP
         </div>
@@ -27,28 +27,31 @@
 
       <!-- Mode Switcher Tabs -->
       <nav class="flex items-center bg-[#2C1A12] p-1 rounded-xl border border-[#5D4037] overflow-x-auto">
-        <button id="tab-manager" class="nav-tab active px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
+        <button id="tab-manager" class="nav-tab active px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           Manager Dashboard
         </button>
-        <button id="tab-groups" class="nav-tab px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
+        <button id="tab-compare" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
+          Compare
+        </button>
+        <button id="tab-groups" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           Groups
         </button>
-        <button id="tab-upload" class="nav-tab px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
+        <button id="tab-upload" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           CSV Portal
         </button>
-        <button id="tab-archive" class="nav-tab px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
+        <button id="tab-archive" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           Past Weeks
         </button>
       </nav>
 
       <!-- Auth & Sync Status Controls -->
-      <div class="flex items-center gap-2">
-        <div class="hidden lg:flex items-center gap-2 text-xs bg-[#4E342E] px-3 py-1.5 rounded-full border border-[#6D4C41]">
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="hidden xl:flex items-center gap-2 text-xs bg-[#4E342E] px-3 py-1.5 rounded-full border border-[#6D4C41]">
           <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           <span id="sync-status-text" class="text-[#EFEBE9] font-medium">Checking Auth...</span>
         </div>
         <span id="auth-user-badge" class="hidden md:inline-block text-xs bg-[#5D4037] text-[#EFEBE9] px-3 py-1.5 rounded-full font-medium"></span>
-        <button id="btn-auth-action" class="bg-[#EFEBE9] hover:bg-white text-[#3E2723] text-xs font-bold px-3.5 py-1.5 rounded-full transition shrink-0">
+        <button id="btn-auth-action" class="bg-[#EFEBE9] hover:bg-white text-[#3E2723] text-xs font-bold px-3.5 py-1.5 rounded-full transition">
           Sign In
         </button>
       </div>
@@ -57,7 +60,7 @@
 
   <!-- Read-Only Viewer Banner -->
   <div id="viewer-readonly-banner" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2 text-center">
-    Read-Only Viewer Mode: You can inspect the Manager Dashboard, Groups, and Past Weeks analytics, but editing, adding, importing, or deleting is disabled.
+    Read-Only Viewer Mode: You can inspect the Manager Dashboard, Side-by-Side Comparison, Groups, and Past Weeks analytics, while editing or deleting is disabled.
   </div>
 
   <!-- Main Content Container -->
@@ -99,42 +102,49 @@
     <section id="view-manager" class="hidden space-y-6">
 
       <!-- Action Toolbar & Summary Strip -->
-      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-[#E6DCD5] shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6">
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-[#E6DCD5] shadow-sm flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-5">
           <div>
-            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Team Revenue</p>
-            <p id="stat-team-rev" class="text-xl sm:text-2xl font-extrabold text-[#3E2723] mt-0.5">$0</p>
+            <p class="text-[11px] uppercase tracking-wider text-[#8D6E63] font-semibold">Team Revenue</p>
+            <p id="stat-team-rev" class="text-lg sm:text-xl font-extrabold text-[#3E2723] mt-0.5">$0</p>
           </div>
           <div>
-            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Team Avg Grade</p>
-            <p id="stat-team-avg" class="text-xl sm:text-2xl font-extrabold text-[#3E2723] mt-0.5">0%</p>
+            <p class="text-[11px] uppercase tracking-wider text-[#8D6E63] font-semibold">Team Avg</p>
+            <p id="stat-team-avg" class="text-lg sm:text-xl font-extrabold text-[#3E2723] mt-0.5">0%</p>
           </div>
           <div>
-            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Green Tier (70+)</p>
-            <p id="stat-green-count" class="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-0.5">0</p>
+            <p id="stat-blue-label" class="text-[11px] uppercase tracking-wider text-blue-700 font-semibold">Blue (85–100)</p>
+            <p id="stat-blue-count" class="text-lg sm:text-xl font-extrabold text-blue-700 mt-0.5">0</p>
           </div>
           <div>
-            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Red Alert (0–39)</p>
-            <p id="stat-red-count" class="text-xl sm:text-2xl font-extrabold text-red-600 mt-0.5">0</p>
+            <p id="stat-green-label" class="text-[11px] uppercase tracking-wider text-emerald-700 font-semibold">Green (70–84)</p>
+            <p id="stat-green-count" class="text-lg sm:text-xl font-extrabold text-emerald-700 mt-0.5">0</p>
+          </div>
+          <div>
+            <p id="stat-red-label" class="text-[11px] uppercase tracking-wider text-red-600 font-semibold">Red (0–39)</p>
+            <p id="stat-red-count" class="text-lg sm:text-xl font-extrabold text-red-600 mt-0.5">0</p>
           </div>
         </div>
 
         <!-- Primary Manager Controls (Hidden for Read-Only Viewer) -->
         <div id="manager-admin-controls" class="flex flex-wrap items-center gap-2">
-          <button id="btn-open-add-chatter" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition shadow-sm">
+          <button id="btn-open-add-chatter" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-semibold px-3 py-2 rounded-xl transition shadow-sm">
             + Add Chatter
           </button>
-          <label for="team-csv-input" class="cursor-pointer bg-[#5D4037] hover:bg-[#3E2723] text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition shadow-sm">
+          <label for="team-csv-input" class="cursor-pointer bg-[#5D4037] hover:bg-[#3E2723] text-white text-xs font-semibold px-3 py-2 rounded-xl transition shadow-sm">
             Import Team CSV
             <input type="file" id="team-csv-input" accept=".csv" class="hidden" />
           </label>
-          <button id="btn-download-team-template" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
-            Team CSV Template
+          <button id="btn-download-team-template" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs font-semibold px-3 py-2 rounded-xl transition">
+            CSV Template
           </button>
-          <button id="btn-open-fields-modal" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
+          <button id="btn-open-fields-modal" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs font-semibold px-3 py-2 rounded-xl transition">
             Fields & Targets
           </button>
-          <button id="btn-reset-week" class="bg-[#6D4C41] hover:bg-[#4E342E] text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition">
+          <button id="btn-open-tiers-modal" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] text-xs font-semibold px-3 py-2 rounded-xl transition">
+            Tier Labels & Colors
+          </button>
+          <button id="btn-reset-week" class="bg-[#6D4C41] hover:bg-[#4E342E] text-white text-xs font-semibold px-3 py-2 rounded-xl transition">
             End Week & Reset
           </button>
         </div>
@@ -143,31 +153,73 @@
       <!-- Team CSV Import Status Banner -->
       <div id="team-csv-banner" class="hidden rounded-2xl p-4 text-xs sm:text-sm font-semibold border"></div>
 
-      <!-- Filter & Glow Legend Bar -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
-          <span class="px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200">0–39%: Red Warning Glow</span>
-          <span class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">40–69%: Yellow Warning Glow</span>
-          <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">70–100%: Green Glow</span>
-        </div>
+      <!-- Filter & Dynamic 4-Tier Legend Bar -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div id="tier-legend-bar" class="flex flex-wrap items-center gap-2 text-xs font-semibold"></div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <input type="text" id="search-chatter" placeholder="Search chatter name..." class="bg-white border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#3E2723] focus:outline-none focus:border-[#5D4037]" />
           <select id="filter-glow" class="bg-white border border-[#D7CCC8] rounded-xl px-3 py-2 text-xs sm:text-sm text-[#3E2723] focus:outline-none focus:border-[#5D4037]">
             <option value="all">All Tiers</option>
-            <option value="red">Red Glow (0–39%)</option>
-            <option value="yellow">Yellow Glow (40–69%)</option>
-            <option value="green">Green Glow (70–100%)</option>
+          </select>
+          <select id="filter-trend" class="bg-white border border-[#D7CCC8] rounded-xl px-3 py-2 text-xs sm:text-sm text-[#3E2723] focus:outline-none focus:border-[#5D4037]">
+            <option value="all">All Trends</option>
+            <option value="up">Climbing (↑)</option>
+            <option value="down">Slipping (↓)</option>
+            <option value="streak">Active Streak (2+ Wks)</option>
           </select>
         </div>
       </div>
 
-      <!-- Chatter Cards Grid (All Chatters Always Show Here Normally) -->
+      <!-- Chatter Cards Grid -->
       <div id="chatter-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 2: CHATTER GROUPS & GROUP TARGETS                    -->
+    <!-- VIEW 2: SIDE-BY-SIDE CHATTER COMPARISON                   -->
+    <!-- ========================================================= -->
+    <section id="view-compare" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EFEBE9] pb-4">
+          <div>
+            <h2 class="text-lg font-bold text-[#3E2723]">Side-by-Side Chatter Comparison</h2>
+            <p class="text-xs text-[#6D4C41] mt-0.5">
+              Compare 2 or 3 chatters head-to-head across every metric, target, week-over-week trend, and tier grade.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-compare-top3" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] text-xs font-bold px-3 py-2 rounded-xl transition">
+              Top 3 Performers
+            </button>
+            <button id="btn-compare-bottom3" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] text-xs font-bold px-3 py-2 rounded-xl transition">
+              Bottom 3 (Needs Coaching)
+            </button>
+          </div>
+        </div>
+
+        <!-- Chatter Slot Pickers -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="bg-[#FAF7F5] p-3 rounded-xl border border-[#E6DCD5]">
+            <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Chatter Slot 1</label>
+            <select id="compare-select-0" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-[#3E2723]"></select>
+          </div>
+          <div class="bg-[#FAF7F5] p-3 rounded-xl border border-[#E6DCD5]">
+            <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Chatter Slot 2</label>
+            <select id="compare-select-1" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-[#3E2723]"></select>
+          </div>
+          <div class="bg-[#FAF7F5] p-3 rounded-xl border border-[#E6DCD5]">
+            <label class="block text-[11px] font-bold uppercase text-[#5D4037] mb-1">Chatter Slot 3 (Optional)</label>
+            <select id="compare-select-2" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-[#3E2723]"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comparison Matrix Output -->
+      <div id="compare-output-container" class="bg-white rounded-2xl border border-[#E6DCD5] shadow-sm overflow-hidden"></div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 3: CHATTER GROUPS & GROUP TARGETS                    -->
     <!-- ========================================================= -->
     <section id="view-groups" class="hidden space-y-6">
       <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -186,7 +238,7 @@
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 3: WHOLE-TEAM CSV UPLOAD PORTAL                      -->
+    <!-- VIEW 4: WHOLE-TEAM CSV UPLOAD PORTAL                      -->
     <!-- ========================================================= -->
     <section id="view-upload" class="hidden max-w-3xl mx-auto space-y-6">
       <div class="bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-6">
@@ -230,13 +282,13 @@
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 4: PAST PERFORMANCES ARCHIVE VAULT                   -->
+    <!-- VIEW 5: PAST PERFORMANCES ARCHIVE VAULT                   -->
     <!-- ========================================================= -->
     <section id="view-archive" class="hidden space-y-6">
       <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 class="text-lg font-bold text-[#3E2723]">Past Weeks — Full Historical Review</h2>
-          <p class="text-xs text-[#6D4C41]">Every weekly reset preserves full chatter metrics, field marks, glow tiers, effective targets, and notes.</p>
+          <p class="text-xs text-[#6D4C41]">Every weekly reset preserves full chatter metrics, field marks, tier glows, and coaching notes—and powers trend/streak tracking.</p>
         </div>
         <select id="archive-week-filter" class="bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#3E2723]">
           <option value="all">All Archived Weeks</option>
@@ -279,7 +331,7 @@
   </div>
 
   <!-- ========================================================= -->
-  <!-- MODAL 2: EDIT CHATTER METRICS & COACHING NOTES            -->
+  <!-- MODAL 2: EDIT CHATTER METRICS, HISTORY & COACHING NOTES   -->
   <!-- ========================================================= -->
   <div id="modal-chatter-detail" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 border border-[#D7CCC8] shadow-xl space-y-6">
@@ -290,6 +342,9 @@
         </div>
         <button data-close-modal="modal-chatter-detail" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
       </div>
+
+      <!-- Multi-Week Trend Sparkline Strip -->
+      <div id="detail-trend-strip" class="bg-[#FAF7F5] rounded-xl p-3.5 border border-[#E6DCD5] space-y-2"></div>
 
       <form id="form-edit-metrics" class="space-y-3">
         <div class="flex items-center justify-between">
@@ -402,6 +457,35 @@
         <div class="flex justify-end gap-2 pt-2 border-t border-[#EFEBE9]">
           <button type="button" data-close-modal="modal-group-editor" class="px-4 py-2 rounded-xl text-xs font-semibold text-[#6D4C41] bg-[#EFEBE9]">Cancel</button>
           <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-[#3E2723] hover:bg-[#5D4037]">Save Group</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 5: CUSTOMIZE TIER LABELS & GLOW COLORS              -->
+  <!-- ========================================================= -->
+  <div id="modal-tier-settings" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 border border-[#D7CCC8] shadow-xl space-y-5">
+      <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+        <div>
+          <h3 class="font-bold text-lg text-[#3E2723]">Custom Tier Labels & Glow Colors</h3>
+          <p class="text-xs text-[#6D4C41]">Rename your 4 grading tiers (0–39%, 40–69%, 70–84%, 85–100%) and customize their glow colors.</p>
+        </div>
+        <button data-close-modal="modal-tier-settings" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
+      </div>
+
+      <form id="form-tier-settings" class="space-y-4">
+        <div id="tier-settings-list" class="space-y-3"></div>
+
+        <div class="flex items-center justify-between pt-3 border-t border-[#EFEBE9]">
+          <button type="button" id="btn-reset-default-tiers" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-[#5D4037] bg-[#EFEBE9] hover:bg-[#D7CCC8]">
+            Reset Default Red / Yellow / Green / Blue
+          </button>
+          <div class="flex gap-2">
+            <button type="button" data-close-modal="modal-tier-settings" class="px-4 py-2 rounded-xl text-xs font-semibold text-[#6D4C41] bg-[#EFEBE9]">Cancel</button>
+            <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-[#3E2723] hover:bg-[#5D4037]">Save Tier Styles</button>
+          </div>
         </div>
       </form>
     </div>

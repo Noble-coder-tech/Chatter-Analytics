@@ -1,13 +1,18 @@
 // ==========================================================================
 // Main Application Controller — ChatterPulse
-// (0-39/40-69/70-100 Grading + 3 Admin UIDs & 1 Viewer UID + Multi-Group Targets)
+// (4-Tier Grading 0-39/40-69/70-84/85-100 + Custom Tier Labels/Colors
+//  + Side-by-Side Comparison + Streak & Trend Tracking + Multi-Group Targets)
 // ==========================================================================
 
 import {
   DEFAULT_FIELDS,
   DEFAULT_CHATTERS,
+  DEFAULT_TIER_CONFIG,
+  normalizeTierConfig,
+  hexToRgba,
   slugifyFieldKey,
   evaluateChatter,
+  computeChatterTrendAndStreak,
   formatMetricValue
 } from "./grading-engine.js";
 
@@ -81,7 +86,7 @@ function hydrateChattersWithDefaults(rawChatters, activeFields) {
       if (c.metrics && c.metrics[f.key] !== undefined) {
         mergedMetrics[f.key] = Number(c.metrics[f.key]) || 0;
       } else if (f.key === "avg_response_time") {
-        mergedMetrics[f.key] = [42, 78, 135][idx] ?? 60;
+        mergedMetrics[f.key] = [42, 65, 135][idx] ?? 60;
       } else {
         mergedMetrics[f.key] = Number(fallbackSample[f.key] ?? 0);
       }
@@ -118,10 +123,10 @@ let state = {
   fields: initialFields,
   chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, initialFields),
   groups: [],
+  tierConfig: normalizeTierConfig(DEFAULT_TIER_CONFIG),
   archives: []
 };
 
-// Starts locked until Firebase verifies the user's UID (prevents pre-auth flash)
 let authSession = isCloudEnabled()
   ? {
       mode: "loading",
@@ -142,6 +147,7 @@ let currentTab = "tab-manager";
 let activeDetailChatterId = null;
 let editingGroupId = null;
 let pendingTeamEntries = null;
+let compareIds = ["", "", ""];
 let unsubscribeCloudListeners = [];
 
 function canEditDashboard() {
@@ -186,6 +192,7 @@ function showTeamCsvBanner(message, isError = false) {
 function updateTabAndLockVisibility() {
   const lockScreen = document.getElementById("auth-lock-screen");
   const viewManager = document.getElementById("view-manager");
+  const viewCompare = document.getElementById("view-compare");
   const viewGroups = document.getElementById("view-groups");
   const viewUpload = document.getElementById("view-upload");
   const viewArchive = document.getElementById("view-archive");
@@ -204,6 +211,7 @@ function updateTabAndLockVisibility() {
   document.getElementById(currentTab)?.classList.add("active");
 
   viewManager.classList.add("hidden");
+  viewCompare.classList.add("hidden");
   viewGroups.classList.add("hidden");
   viewUpload.classList.add("hidden");
   viewArchive.classList.add("hidden");
@@ -244,6 +252,8 @@ function updateTabAndLockVisibility() {
 
   if (currentTab === "tab-manager") {
     viewManager.classList.remove("hidden");
+  } else if (currentTab === "tab-compare") {
+    viewCompare.classList.remove("hidden");
   } else if (currentTab === "tab-groups") {
     viewGroups.classList.remove("hidden");
   } else if (currentTab === "tab-archive") {
@@ -258,7 +268,8 @@ async function persistFullState() {
     await cloudSaveConfig({
       weekLabel: state.weekLabel,
       fields: state.fields,
-      groups: state.groups
+      groups: state.groups,
+      tierConfig: state.tierConfig
     });
     for (const chatter of state.chatters) {
       await cloudSaveChatter(chatter);
@@ -273,7 +284,8 @@ async function persistConfigOnly() {
     await cloudSaveConfig({
       weekLabel: state.weekLabel,
       fields: state.fields,
-      groups: state.groups
+      groups: state.groups,
+      tierConfig: state.tierConfig
     });
   }
 }
@@ -306,10 +318,52 @@ async function removeChatter(chatterId) {
     await cloudSaveConfig({
       weekLabel: state.weekLabel,
       fields: state.fields,
-      groups: state.groups
+      groups: state.groups,
+      tierConfig: state.tierConfig
     });
   }
   renderAll();
+}
+
+// ==========================================================================
+// Dynamic Tier Style Helper
+// ==========================================================================
+
+function getTierInlineStyles(tierKey) {
+  const cfg = normalizeTierConfig(state.tierConfig)[tierKey] || DEFAULT_TIER_CONFIG.red;
+  const color = cfg.color;
+  return {
+    name: cfg.name,
+    rangeLabel: cfg.rangeLabel,
+    color,
+    cardStyle: `border: 2px solid ${color}; box-shadow: 0 0 0 3px ${hexToRgba(color, 0.15)}, 0 10px 24px -4px ${hexToRgba(color, 0.26)};`,
+    badgeStyle: `background-color: ${hexToRgba(color, 0.14)}; color: ${color}; border-color: ${hexToRgba(color, 0.45)};`,
+    barStyle: `background-color: ${color};`
+  };
+}
+
+function buildTrendBadgeHtml(trend) {
+  if (!trend || !trend.hasHistory) {
+    return `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EFEBE9] text-[#6D4C41]">Baseline Week</span>`;
+  }
+
+  let deltaBadge = "";
+  if (trend.direction === "up") {
+    deltaBadge = `<span class="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">↑ +${trend.delta}% vs last wk</span>`;
+  } else if (trend.direction === "down") {
+    deltaBadge = `<span class="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">↓ ${trend.delta}% vs last wk</span>`;
+  } else {
+    deltaBadge = `<span class="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">→ ${trend.delta >= 0 ? `+${trend.delta}` : trend.delta}% steady</span>`;
+  }
+
+  let streakBadge = "";
+  if (trend.streakCount >= 2 && trend.streakType === "high_tier") {
+    streakBadge = `<span class="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">🔥 ${trend.streakCount}w 70%+ Streak</span>`;
+  } else if (trend.streakCount >= 2 && trend.streakType === "climbing") {
+    streakBadge = `<span class="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">📈 ${trend.streakCount}w Climb Streak</span>`;
+  }
+
+  return `${deltaBadge} ${streakBadge}`;
 }
 
 // ==========================================================================
@@ -320,8 +374,10 @@ function renderAll() {
   const weekEl = document.getElementById("active-week-label");
   if (weekEl) weekEl.textContent = `Active Week: ${state.weekLabel}`;
 
+  renderTierLegendAndFilter();
   renderSummaryStats();
   renderChatterGrid();
+  renderCompareView();
   renderGroupsView();
   renderFieldsManager();
   renderArchiveView();
@@ -333,16 +389,50 @@ function renderAll() {
   }
 }
 
+function renderTierLegendAndFilter() {
+  const tierCfg = normalizeTierConfig(state.tierConfig);
+  const legendBar = document.getElementById("tier-legend-bar");
+  const filterSelect = document.getElementById("filter-glow");
+
+  if (legendBar) {
+    legendBar.innerHTML = ["red", "yellow", "green", "blue"]
+      .map((key) => {
+        const t = tierCfg[key];
+        return `
+          <span class="px-3 py-1 rounded-full border font-bold" style="background-color: ${hexToRgba(t.color, 0.12)}; color: ${t.color}; border-color: ${hexToRgba(t.color, 0.4)};">
+            ${t.rangeLabel}: ${escapeHtml(t.name)}
+          </span>
+        `;
+      })
+      .join("");
+  }
+
+  if (filterSelect) {
+    const prevVal = filterSelect.value || "all";
+    filterSelect.innerHTML = `
+      <option value="all">All Tiers</option>
+      <option value="blue">${escapeHtml(tierCfg.blue.name)} (85–100%)</option>
+      <option value="green">${escapeHtml(tierCfg.green.name)} (70–84%)</option>
+      <option value="yellow">${escapeHtml(tierCfg.yellow.name)} (40–69%)</option>
+      <option value="red">${escapeHtml(tierCfg.red.name)} (0–39%)</option>
+    `;
+    filterSelect.value = prevVal;
+  }
+}
+
 function renderSummaryStats() {
+  const tierCfg = normalizeTierConfig(state.tierConfig);
   let teamRevenue = 0;
   let scoreSum = 0;
+  let blueCount = 0;
   let greenCount = 0;
   let redCount = 0;
 
   state.chatters.forEach((chatter) => {
     teamRevenue += Number(chatter.metrics?.total_revenue || 0);
-    const evalRes = evaluateChatter(chatter, state.fields, state.groups);
+    const evalRes = evaluateChatter(chatter, state.fields, state.groups, tierCfg);
     scoreSum += evalRes.averageScore;
+    if (evalRes.glow === "blue") blueCount++;
     if (evalRes.glow === "green") greenCount++;
     if (evalRes.glow === "red") redCount++;
   });
@@ -352,25 +442,69 @@ function renderSummaryStats() {
 
   document.getElementById("stat-team-rev").textContent = `$${teamRevenue.toLocaleString()}`;
   document.getElementById("stat-team-avg").textContent = `${avgGrade}%`;
-  document.getElementById("stat-green-count").textContent = String(greenCount);
-  document.getElementById("stat-red-count").textContent = String(redCount);
+
+  const blueLbl = document.getElementById("stat-blue-label");
+  const greenLbl = document.getElementById("stat-green-label");
+  const redLbl = document.getElementById("stat-red-label");
+
+  if (blueLbl) {
+    blueLbl.textContent = `${tierCfg.blue.name} (85–100)`;
+    blueLbl.style.color = tierCfg.blue.color;
+  }
+  if (greenLbl) {
+    greenLbl.textContent = `${tierCfg.green.name} (70–84)`;
+    greenLbl.style.color = tierCfg.green.color;
+  }
+  if (redLbl) {
+    redLbl.textContent = `${tierCfg.red.name} (0–39)`;
+    redLbl.style.color = tierCfg.red.color;
+  }
+
+  const blueCountEl = document.getElementById("stat-blue-count");
+  const greenCountEl = document.getElementById("stat-green-count");
+  const redCountEl = document.getElementById("stat-red-count");
+
+  if (blueCountEl) {
+    blueCountEl.textContent = String(blueCount);
+    blueCountEl.style.color = tierCfg.blue.color;
+  }
+  if (greenCountEl) {
+    greenCountEl.textContent = String(greenCount);
+    greenCountEl.style.color = tierCfg.green.color;
+  }
+  if (redCountEl) {
+    redCountEl.textContent = String(redCount);
+    redCountEl.style.color = tierCfg.red.color;
+  }
 }
 
 function renderChatterGrid() {
   const grid = document.getElementById("chatter-grid");
   const searchQuery = (document.getElementById("search-chatter")?.value || "").toLowerCase().trim();
   const glowFilter = document.getElementById("filter-glow")?.value || "all";
+  const trendFilter = document.getElementById("filter-trend")?.value || "all";
   const editable = canEditDashboard();
 
   const evaluated = state.chatters
-    .map((chatter) => ({
-      chatter,
-      evaluation: evaluateChatter(chatter, state.fields, state.groups)
-    }))
-    .filter(({ chatter, evaluation }) => {
+    .map((chatter) => {
+      const evaluation = evaluateChatter(chatter, state.fields, state.groups, state.tierConfig);
+      const trend = computeChatterTrendAndStreak(
+        chatter,
+        evaluation.averageScore,
+        state.archives,
+        state.weekLabel
+      );
+      return { chatter, evaluation, trend };
+    })
+    .filter(({ chatter, evaluation, trend }) => {
       const matchesName = !searchQuery || chatter.name.toLowerCase().includes(searchQuery);
       const matchesGlow = glowFilter === "all" || evaluation.glow === glowFilter;
-      return matchesName && matchesGlow;
+      const matchesTrend =
+        trendFilter === "all" ||
+        (trendFilter === "up" && trend.direction === "up") ||
+        (trendFilter === "down" && trend.direction === "down") ||
+        (trendFilter === "streak" && trend.streakCount >= 2);
+      return matchesName && matchesGlow && matchesTrend;
     })
     .sort((a, b) => b.evaluation.averageScore - a.evaluation.averageScore);
 
@@ -378,34 +512,15 @@ function renderChatterGrid() {
     grid.innerHTML = `
       <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-[#E6DCD5]">
         <p class="font-semibold text-[#5D4037]">No chatters match your current filter.</p>
-        <p class="text-xs text-[#8D6E63] mt-1">Click "+ Add Chatter" above or import a Team CSV to populate your roster.</p>
+        <p class="text-xs text-[#8D6E63] mt-1">Adjust your tier/trend filter or add chatters via "+ Add Chatter".</p>
       </div>
     `;
     return;
   }
 
   grid.innerHTML = evaluated
-    .map(({ chatter, evaluation }) => {
-      const glowClass =
-        evaluation.glow === "green"
-          ? "glow-green"
-          : evaluation.glow === "yellow"
-          ? "glow-yellow"
-          : "glow-red";
-
-      const badgeStyle =
-        evaluation.glow === "green"
-          ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-          : evaluation.glow === "yellow"
-          ? "bg-amber-100 text-amber-800 border-amber-300"
-          : "bg-red-100 text-red-800 border-red-300";
-
-      const barColor =
-        evaluation.glow === "green"
-          ? "bg-emerald-500"
-          : evaluation.glow === "yellow"
-          ? "bg-amber-500"
-          : "bg-red-500";
+    .map(({ chatter, evaluation, trend }) => {
+      const tierStyle = getTierInlineStyles(evaluation.glow);
 
       const groupPillsHtml =
         evaluation.matchingGroups.length > 0
@@ -418,6 +533,8 @@ function renderChatterGrid() {
                 .join("")}
              </div>`
           : "";
+
+      const trendPillsHtml = `<div class="flex flex-wrap gap-1 mt-1.5">${buildTrendBadgeHtml(trend)}</div>`;
 
       const fieldRowsHtml = evaluation.fieldBreakdown
         .map(
@@ -432,7 +549,7 @@ function renderChatterGrid() {
               </span>
             </div>
             <div class="mark-track mt-1">
-              <div class="mark-fill ${barColor}" style="width: ${item.mark}%"></div>
+              <div class="mark-fill" style="width: ${item.mark}%; ${tierStyle.barStyle}"></div>
             </div>
           </div>
         `
@@ -451,7 +568,7 @@ function renderChatterGrid() {
       const footerButtonsHtml = editable
         ? `
           <button data-open-detail="${chatter.id}" class="flex-1 bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold py-2 px-3 rounded-xl transition">
-            Edit & Notes
+            Edit, Trends & Notes
           </button>
           <button data-delete-chatter="${chatter.id}" class="bg-[#EFEBE9] hover:bg-red-100 text-[#5D4037] hover:text-red-700 text-xs font-bold py-2 px-3 rounded-xl transition">
             Delete
@@ -459,29 +576,30 @@ function renderChatterGrid() {
         `
         : `
           <button data-open-detail="${chatter.id}" class="w-full bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] text-xs font-bold py-2 px-3 rounded-xl transition">
-            View Breakdown & Notes
+            View Breakdown, Trends & Notes
           </button>
         `;
 
       return `
-        <article class="chatter-card ${glowClass} p-5 flex flex-col justify-between space-y-4">
+        <article class="chatter-card p-5 flex flex-col justify-between space-y-4" style="${tierStyle.cardStyle}">
           <div class="space-y-3">
             <div class="flex items-start justify-between gap-2">
               <div>
                 <h3 class="font-bold text-lg text-[#2C1A12] leading-tight">${escapeHtml(chatter.name)}</h3>
                 <p class="text-xs text-[#8D6E63] mt-0.5">${escapeHtml(chatter.shift || "Assigned Shift")} • Sync ${updatedTime}</p>
                 ${groupPillsHtml}
+                ${trendPillsHtml}
               </div>
               <div class="text-right shrink-0">
-                <span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold border ${badgeStyle}">
+                <span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold border" style="${tierStyle.badgeStyle}">
                   ${evaluation.averageScore.toFixed(1)}%
                 </span>
-                <p class="text-[10px] font-bold uppercase tracking-wide text-[#6D4C41] mt-1">${evaluation.tierLabel.split(" ")[0]} Glow</p>
+                <p class="text-[10px] font-bold uppercase tracking-wide mt-1" style="color: ${tierStyle.color};">${escapeHtml(evaluation.tierName)}</p>
               </div>
             </div>
 
             <div class="mark-track">
-              <div class="mark-fill ${barColor}" style="width: ${evaluation.averageScore}%"></div>
+              <div class="mark-fill" style="width: ${evaluation.averageScore}%; ${tierStyle.barStyle}"></div>
             </div>
 
             <div class="bg-[#FAF7F5] rounded-xl p-3 border border-[#EFEBE9] max-h-60 overflow-y-auto">
@@ -519,6 +637,163 @@ function renderChatterGrid() {
   }
 }
 
+// ==========================================================================
+// Side-by-Side Chatter Comparison View
+// ==========================================================================
+
+function ensureCompareSelections() {
+  const validIds = new Set(state.chatters.map((c) => c.id));
+  const sorted = [...state.chatters]
+    .map((c) => ({
+      c,
+      score: evaluateChatter(c, state.fields, state.groups, state.tierConfig).averageScore
+    }))
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.c.id);
+
+  if (!validIds.has(compareIds[0])) compareIds[0] = sorted[0] || "";
+  if (!validIds.has(compareIds[1])) compareIds[1] = sorted[1] || sorted[0] || "";
+  if (compareIds[2] && !validIds.has(compareIds[2])) compareIds[2] = "";
+}
+
+function renderCompareView() {
+  const container = document.getElementById("compare-output-container");
+  if (!container) return;
+
+  ensureCompareSelections();
+
+  for (let i = 0; i < 3; i++) {
+    const sel = document.getElementById(`compare-select-${i}`);
+    if (!sel) continue;
+    const emptyOpt = i === 2 ? `<option value="">— None (2-Chatter View) —</option>` : "";
+    sel.innerHTML =
+      emptyOpt +
+      state.chatters
+        .map(
+          (c) =>
+            `<option value="${c.id}" ${compareIds[i] === c.id ? "selected" : ""}>${escapeHtml(c.name)}</option>`
+        )
+        .join("");
+  }
+
+  const selectedChatters = compareIds
+    .filter(Boolean)
+    .map((id) => state.chatters.find((c) => c.id === id))
+    .filter(Boolean);
+
+  if (selectedChatters.length < 2) {
+    container.innerHTML = `
+      <div class="p-8 text-center text-xs sm:text-sm text-[#6D4C41]">
+        Add at least 2 chatters to compare them side by side.
+      </div>
+    `;
+    return;
+  }
+
+  const cols = selectedChatters.map((chatter) => {
+    const evaluation = evaluateChatter(chatter, state.fields, state.groups, state.tierConfig);
+    const trend = computeChatterTrendAndStreak(
+      chatter,
+      evaluation.averageScore,
+      state.archives,
+      state.weekLabel
+    );
+    const tierStyle = getTierInlineStyles(evaluation.glow);
+    return { chatter, evaluation, trend, tierStyle };
+  });
+
+  const maxOverall = Math.max(...cols.map((c) => c.evaluation.averageScore));
+
+  const headerCells = cols
+    .map(({ chatter, evaluation, trend, tierStyle }) => {
+      const isLeader = evaluation.averageScore === maxOverall && maxOverall > 0;
+      return `
+        <th class="p-4 text-left align-top border-l border-[#EFEBE9] min-w-[210px]">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-extrabold text-base text-[#2C1A12]">${escapeHtml(chatter.name)}</span>
+              ${isLeader ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Leader</span>` : ""}
+            </div>
+            <p class="text-[11px] text-[#8D6E63]">${escapeHtml(chatter.shift || "Assigned Shift")}</p>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-1 rounded-full text-xs font-extrabold border" style="${tierStyle.badgeStyle}">
+                ${evaluation.averageScore.toFixed(1)}% • ${escapeHtml(evaluation.tierName)}
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-1">${buildTrendBadgeHtml(trend)}</div>
+          </div>
+        </th>
+      `;
+    })
+    .join("");
+
+  const metricRows = state.fields
+    .map((field) => {
+      const cellItems = cols.map((col) =>
+        col.evaluation.fieldBreakdown.find((f) => f.key === field.key)
+      );
+      const bestMark = Math.max(...cellItems.map((item) => Number(item?.mark || 0)));
+
+      const valueCells = cellItems
+        .map((item, idx) => {
+          if (!item) return `<td class="p-3.5 border-l border-[#EFEBE9]">—</td>`;
+          const isBest = item.mark === bestMark && bestMark > 0;
+          const barStyle = cols[idx].tierStyle.barStyle;
+          return `
+            <td class="p-3.5 border-l border-[#EFEBE9] ${isBest ? "bg-emerald-50/50" : ""}">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-extrabold text-[#2C1A12]">
+                  ${formatMetricValue(item.rawValue, item.unit)}
+                  ${isBest ? `<span class="ml-1 text-[10px] font-bold text-emerald-700">★ Best</span>` : ""}
+                </span>
+                <span class="text-[11px] font-bold text-[#5D4037]">${item.mark.toFixed(0)}%</span>
+              </div>
+              <p class="text-[10px] text-[#8D6E63] mt-0.5">Target: ${formatMetricValue(item.target, item.unit)}</p>
+              <div class="mark-track mt-1.5">
+                <div class="mark-fill" style="width: ${item.mark}%; ${barStyle}"></div>
+              </div>
+            </td>
+          `;
+        })
+        .join("");
+
+      return `
+        <tr class="border-t border-[#EFEBE9]">
+          <td class="p-3.5 bg-[#FAF7F5] font-bold text-xs text-[#3E2723] w-48">
+            ${escapeHtml(field.label)}
+            <span class="block text-[10px] font-normal text-[#8D6E63]">
+              ${field.lowerIsBetter ? "Lower is better" : "Higher is better"}
+            </span>
+          </td>
+          ${valueCells}
+        </tr>
+      `;
+    })
+    .join("");
+
+  container.innerHTML = `
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse">
+        <thead class="bg-[#FAF7F5]">
+          <tr>
+            <th class="p-4 text-left text-xs font-extrabold uppercase tracking-wider text-[#5D4037] w-48">
+              Tracked Metric
+            </th>
+            ${headerCells}
+          </tr>
+        </thead>
+        <tbody>
+          ${metricRows}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+// ==========================================================================
+// Dedicated Groups View Rendering & Management
+// ==========================================================================
+
 function renderGroupsView() {
   const grid = document.getElementById("groups-grid");
   if (!grid) return;
@@ -547,11 +822,11 @@ function renderGroupsView() {
         members.length > 0
           ? members
               .map((m) => {
-                const ev = evaluateChatter(m, state.fields, state.groups);
+                const ev = evaluateChatter(m, state.fields, state.groups, state.tierConfig);
                 return `
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FAF7F5] border border-[#D7CCC8] text-[#3E2723]">
                     ${escapeHtml(m.name)}
-                    <span class="text-[10px] font-extrabold text-[#6D4C41]">(${ev.averageScore.toFixed(0)}%)</span>
+                    <span class="text-[10px] font-extrabold" style="color: ${ev.tierColor};">(${ev.averageScore.toFixed(0)}%)</span>
                   </span>
                 `;
               })
@@ -674,6 +949,34 @@ function openGroupEditorModal(groupId = null) {
   document.getElementById("modal-group-editor").classList.remove("hidden");
 }
 
+function openTierSettingsModal() {
+  if (!canEditDashboard()) return;
+  const cfg = normalizeTierConfig(state.tierConfig);
+  const list = document.getElementById("tier-settings-list");
+
+  list.innerHTML = ["red", "yellow", "green", "blue"]
+    .map((key) => {
+      const item = cfg[key];
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FAF7F5] p-3.5 rounded-xl border border-[#E6DCD5]">
+          <div class="flex items-center gap-3">
+            <span class="px-2.5 py-1 rounded-full text-xs font-extrabold bg-white border border-[#D7CCC8] text-[#3E2723]">
+              ${item.rangeLabel}
+            </span>
+            <input type="text" name="tier_name_${key}" value="${escapeHtml(item.name)}" required class="bg-white border border-[#D7CCC8] rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold text-[#3E2723]" />
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-semibold text-[#5D4037]">Glow Color:</label>
+            <input type="color" name="tier_color_${key}" value="${item.color}" class="w-10 h-8 rounded cursor-pointer border border-[#D7CCC8]" />
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  document.getElementById("modal-tier-settings").classList.remove("hidden");
+}
+
 function renderFieldsManager() {
   const list = document.getElementById("fields-manager-list");
   if (!list) return;
@@ -739,7 +1042,13 @@ function openChatterDetailModal(chatterId) {
 
 function renderChatterDetailModal(chatter) {
   const editable = canEditDashboard();
-  const evaluation = evaluateChatter(chatter, state.fields, state.groups);
+  const evaluation = evaluateChatter(chatter, state.fields, state.groups, state.tierConfig);
+  const trend = computeChatterTrendAndStreak(
+    chatter,
+    evaluation.averageScore,
+    state.archives,
+    state.weekLabel
+  );
   const groupNames =
     evaluation.matchingGroups.length > 0
       ? `Groups: ${evaluation.matchingGroups.map((g) => g.name).join(", ")}`
@@ -747,7 +1056,39 @@ function renderChatterDetailModal(chatter) {
 
   document.getElementById("detail-chatter-name").textContent = chatter.name;
   document.getElementById("detail-chatter-meta").textContent = `${chatter.shift || "Shift"} • ${groupNames}`;
-  document.getElementById("detail-live-score").textContent = `${evaluation.averageScore.toFixed(1)}% (${evaluation.glow.toUpperCase()})`;
+
+  const liveBadge = document.getElementById("detail-live-score");
+  liveBadge.textContent = `${evaluation.averageScore.toFixed(1)}% (${evaluation.tierName})`;
+  liveBadge.style.cssText = getTierInlineStyles(evaluation.glow).badgeStyle;
+
+  // Render Multi-Week Trajectory Bars
+  const trendStrip = document.getElementById("detail-trend-strip");
+  if (trendStrip) {
+    const barsHtml = trend.history
+      .map((pt) => {
+        const ptStyle = getTierInlineStyles(pt.glow);
+        return `
+          <div class="flex-1 min-w-[72px] bg-white rounded-lg p-2 border ${pt.isCurrent ? "border-[#3E2723]" : "border-[#E6DCD5]"}">
+            <div class="flex items-center justify-between text-[10px] font-bold">
+              <span class="truncate text-[#6D4C41]">${pt.isCurrent ? "Active" : escapeHtml(pt.label.split("–")[0].trim())}</span>
+              <span style="color: ${ptStyle.color};">${pt.score.toFixed(0)}%</span>
+            </div>
+            <div class="mark-track mt-1">
+              <div class="mark-fill" style="width: ${pt.score}%; ${ptStyle.barStyle}"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    trendStrip.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-[#5D4037]">Weekly Trend & Streak History</span>
+        <div class="flex flex-wrap gap-1">${buildTrendBadgeHtml(trend)}</div>
+      </div>
+      <div class="flex gap-2 overflow-x-auto pt-1">${barsHtml}</div>
+    `;
+  }
 
   document.getElementById("detail-save-metrics-row")?.classList.toggle("hidden", !editable);
   document.getElementById("detail-add-note-row")?.classList.toggle("hidden", !editable);
@@ -864,12 +1205,7 @@ function renderArchiveView() {
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           ${(snap.chatters || [])
             .map((c) => {
-              const pillColor =
-                c.glow === "green"
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-                  : c.glow === "yellow"
-                  ? "bg-amber-50 border-amber-300 text-amber-900"
-                  : "bg-red-50 border-red-300 text-red-900";
+              const tStyle = getTierInlineStyles(c.glow || "red");
 
               const breakdownHtml = (c.fieldBreakdown || [])
                 .map(
@@ -889,15 +1225,15 @@ function renderArchiveView() {
                 : `<p class="text-[11px] opacity-70 mt-1">No notes saved that week.</p>`;
 
               return `
-                <div class="p-4 rounded-xl border ${pillColor} space-y-2.5">
+                <div class="p-4 rounded-xl border space-y-2.5" style="${tStyle.badgeStyle}">
                   <div class="flex items-center justify-between font-bold text-sm">
                     <span>${escapeHtml(c.name)}</span>
-                    <span>${Number(c.averageScore).toFixed(1)}% (${String(c.glow || "").toUpperCase()})</span>
+                    <span>${Number(c.averageScore).toFixed(1)}% • ${escapeHtml(tStyle.name)}</span>
                   </div>
-                  <div class="bg-white/70 rounded-lg p-2 max-h-40 overflow-y-auto">
+                  <div class="bg-white/85 text-[#2C1A12] rounded-lg p-2 max-h-40 overflow-y-auto">
                     ${breakdownHtml}
                   </div>
-                  <div>
+                  <div class="text-[#2C1A12]">
                     <p class="text-[10px] font-bold uppercase tracking-wider opacity-75">Archived Notes (${(c.notesSnapshot || []).length})</p>
                     ${notesHtml}
                   </div>
@@ -933,7 +1269,12 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
   for (const entry of entries) {
     const target = findMatchingChatter(state.chatters, entry);
     if (target) {
-      const simEval = evaluateChatter({ ...target, metrics: entry.metrics }, state.fields, state.groups);
+      const simEval = evaluateChatter(
+        { ...target, metrics: entry.metrics },
+        state.fields,
+        state.groups,
+        state.tierConfig
+      );
       matched.push({ target, entry, simEval });
     } else {
       unmatched.push(entry.chatterName);
@@ -983,7 +1324,7 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
         ({ target, simEval }) => `
         <div class="flex items-center justify-between bg-white p-3 rounded-xl border border-[#E6DCD5]">
           <span class="font-bold text-[#3E2723]">${escapeHtml(target.name)}</span>
-          <span class="font-extrabold text-[#5D4037]">${simEval.averageScore.toFixed(1)}% • ${simEval.glow.toUpperCase()}</span>
+          <span class="font-extrabold" style="color: ${simEval.tierColor};">${simEval.averageScore.toFixed(1)}% • ${escapeHtml(simEval.tierName)}</span>
         </div>
       `
       )
@@ -1000,7 +1341,7 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
 }
 
 function bindEvents() {
-  const tabs = ["tab-manager", "tab-groups", "tab-upload", "tab-archive"];
+  const tabs = ["tab-manager", "tab-compare", "tab-groups", "tab-upload", "tab-archive"];
   tabs.forEach((tabId) => {
     document.getElementById(tabId)?.addEventListener("click", () => {
       currentTab = tabId;
@@ -1047,19 +1388,79 @@ function bindEvents() {
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.getElementById(btn.dataset.closeModal)?.classList.add("hidden");
-      if (btn.dataset.closeModal === "modal-chatter-detail") {
-        activeDetailChatterId = null;
-      }
-      if (btn.dataset.closeModal === "modal-group-editor") {
-        editingGroupId = null;
-      }
+      if (btn.dataset.closeModal === "modal-chatter-detail") activeDetailChatterId = null;
+      if (btn.dataset.closeModal === "modal-group-editor") editingGroupId = null;
     });
   });
 
   document.getElementById("search-chatter")?.addEventListener("input", renderChatterGrid);
   document.getElementById("filter-glow")?.addEventListener("change", renderChatterGrid);
+  document.getElementById("filter-trend")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
 
+  // Side-by-Side Comparison Controls
+  for (let i = 0; i < 3; i++) {
+    document.getElementById(`compare-select-${i}`)?.addEventListener("change", (e) => {
+      compareIds[i] = e.target.value;
+      renderCompareView();
+    });
+  }
+
+  document.getElementById("btn-compare-top3")?.addEventListener("click", () => {
+    const sorted = [...state.chatters]
+      .map((c) => ({
+        c,
+        score: evaluateChatter(c, state.fields, state.groups, state.tierConfig).averageScore
+      }))
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.c.id);
+    compareIds = [sorted[0] || "", sorted[1] || "", sorted[2] || ""];
+    renderCompareView();
+  });
+
+  document.getElementById("btn-compare-bottom3")?.addEventListener("click", () => {
+    const sorted = [...state.chatters]
+      .map((c) => ({
+        c,
+        score: evaluateChatter(c, state.fields, state.groups, state.tierConfig).averageScore
+      }))
+      .sort((a, b) => a.score - b.score)
+      .map((x) => x.c.id);
+    compareIds = [sorted[0] || "", sorted[1] || "", sorted[2] || ""];
+    renderCompareView();
+  });
+
+  // Custom Tier Labels & Colors Modal
+  document.getElementById("btn-open-tiers-modal")?.addEventListener("click", openTierSettingsModal);
+
+  document.getElementById("btn-reset-default-tiers")?.addEventListener("click", async () => {
+    if (!canEditDashboard()) return;
+    state.tierConfig = normalizeTierConfig(DEFAULT_TIER_CONFIG);
+    openTierSettingsModal();
+    await persistConfigOnly();
+    renderAll();
+  });
+
+  document.getElementById("form-tier-settings")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!canEditDashboard()) return;
+    const formData = new FormData(e.target);
+    const updated = {};
+
+    for (const key of ["red", "yellow", "green", "blue"]) {
+      updated[key] = {
+        name: String(formData.get(`tier_name_${key}`) || DEFAULT_TIER_CONFIG[key].name).trim(),
+        color: String(formData.get(`tier_color_${key}`) || DEFAULT_TIER_CONFIG[key].color)
+      };
+    }
+
+    state.tierConfig = normalizeTierConfig(updated);
+    document.getElementById("modal-tier-settings").classList.add("hidden");
+    await persistConfigOnly();
+    renderAll();
+  });
+
+  // Groups Modal Open & Save
   document.getElementById("btn-open-create-group")?.addEventListener("click", () => {
     openGroupEditorModal(null);
   });
@@ -1302,7 +1703,8 @@ function bindEvents() {
       state.chatters,
       state.fields,
       state.weekLabel,
-      state.groups
+      state.groups,
+      state.tierConfig
     );
 
     state.archives = [snapshot, ...state.archives];
@@ -1334,6 +1736,7 @@ function startCloudSubscriptions() {
       if (cfg.fields) state.fields = ensureDefaultFieldsWithResponseTime(cfg.fields);
       if (cfg.weekLabel) state.weekLabel = cfg.weekLabel;
       if (Array.isArray(cfg.groups)) state.groups = cfg.groups;
+      if (cfg.tierConfig) state.tierConfig = normalizeTierConfig(cfg.tierConfig);
       state.chatters = hydrateChattersWithDefaults(state.chatters, state.fields);
       saveLocalState(state);
       renderAll();
@@ -1354,7 +1757,7 @@ function startCloudSubscriptions() {
     subscribeCloudArchives((cloudArchives) => {
       state.archives = cloudArchives;
       saveLocalState(state);
-      renderArchiveView();
+      renderAll();
     })
   );
 }
@@ -1369,6 +1772,7 @@ async function init() {
       fields: resolvedFields,
       chatters: hydrateChattersWithDefaults(saved.chatters, resolvedFields),
       groups: Array.isArray(saved.groups) ? saved.groups : [],
+      tierConfig: normalizeTierConfig(saved.tierConfig),
       archives: Array.isArray(saved.archives) ? saved.archives : []
     };
   } else {
@@ -1377,6 +1781,7 @@ async function init() {
       fields: resolvedFields,
       chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, resolvedFields),
       groups: [],
+      tierConfig: normalizeTierConfig(DEFAULT_TIER_CONFIG),
       archives: []
     };
     saveLocalState(state);
@@ -1392,6 +1797,7 @@ async function init() {
       ...incoming,
       fields: nextFields,
       groups: Array.isArray(incoming.groups) ? incoming.groups : state.groups,
+      tierConfig: normalizeTierConfig(incoming.tierConfig || state.tierConfig),
       chatters: hydrateChattersWithDefaults(incoming.chatters || state.chatters, nextFields)
     };
     renderAll();

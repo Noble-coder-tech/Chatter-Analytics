@@ -1,8 +1,8 @@
 // ==========================================================================
-// Per-Chatter Notes CRUD & Full Weekly Reset + Archive Snapshots (With Groups)
+// Per-Chatter Notes CRUD & Full Weekly Reset + Archive Snapshots
 // ==========================================================================
 
-import { evaluateChatter } from "./grading-engine.js";
+import { evaluateChatter, DEFAULT_TIER_CONFIG } from "./grading-engine.js";
 
 export function addChatterNote(chatter, text) {
   const trimmed = String(text || "").trim();
@@ -61,9 +61,15 @@ export function getCurrentWeekLabel(referenceDate = new Date()) {
   return `${fmt(monday)} – ${fmt(sunday)}`;
 }
 
-export function createWeeklySnapshotAndReset(chatters, fields, currentWeekLabel, groups = []) {
+export function createWeeklySnapshotAndReset(
+  chatters,
+  fields,
+  currentWeekLabel,
+  groups = [],
+  tierConfig = DEFAULT_TIER_CONFIG
+) {
   const archivedChatters = chatters.map((chatter) => {
-    const evalResult = evaluateChatter(chatter, fields, groups);
+    const evalResult = evaluateChatter(chatter, fields, groups, tierConfig);
     return {
       chatterId: chatter.id,
       name: chatter.name,
@@ -72,6 +78,7 @@ export function createWeeklySnapshotAndReset(chatters, fields, currentWeekLabel,
       averageScore: evalResult.averageScore,
       glow: evalResult.glow,
       tierLabel: evalResult.tierLabel,
+      tierColor: evalResult.tierColor,
       fieldBreakdown: evalResult.fieldBreakdown,
       notesSnapshot: Array.isArray(chatter.notes) ? [...chatter.notes] : []
     };

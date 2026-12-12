@@ -1,6 +1,61 @@
 // ==========================================================================
-// Chatter Grading Engine — 0-39 Red / 40-69 Yellow / 70-100 Green + Multi-Group Target Averaging
+// Chatter Grading Engine — 0-39 Red / 40-69 Yellow / 70-84 Green / 85-100 Blue
+// + Custom Tier Labels & Colors + Multi-Group Target Averaging
 // ==========================================================================
+
+export const DEFAULT_TIER_CONFIG = {
+  red: {
+    key: "red",
+    rangeLabel: "0–39%",
+    name: "Red Warning",
+    color: "#EF4444"
+  },
+  yellow: {
+    key: "yellow",
+    rangeLabel: "40–69%",
+    name: "Yellow Warning",
+    color: "#F59E0B"
+  },
+  green: {
+    key: "green",
+    rangeLabel: "70–84%",
+    name: "Green Tier",
+    color: "#10B981"
+  },
+  blue: {
+    key: "blue",
+    rangeLabel: "85–100%",
+    name: "Blue Elite",
+    color: "#2563EB"
+  }
+};
+
+export function normalizeTierConfig(rawConfig) {
+  const src = rawConfig && typeof rawConfig === "object" ? rawConfig : {};
+  const result = {};
+  for (const key of ["red", "yellow", "green", "blue"]) {
+    const base = DEFAULT_TIER_CONFIG[key];
+    const custom = src[key] || {};
+    result[key] = {
+      key,
+      rangeLabel: base.rangeLabel,
+      name: String(custom.name || base.name).trim() || base.name,
+      color: /^#[0-9a-fA-F]{6}$/.test(String(custom.color || ""))
+        ? custom.color
+        : base.color
+    };
+  }
+  return result;
+}
+
+export function hexToRgba(hex, alpha = 1) {
+  const clean = String(hex || "#3E2723").replace("#", "");
+  if (clean.length !== 6) return `rgba(62, 39, 35, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 export const DEFAULT_FIELDS = [
   { key: "total_revenue", label: "Total Revenue", target: 2500, unit: "$", lowerIsBetter: false },
@@ -22,21 +77,21 @@ export const DEFAULT_CHATTERS = [
     shift: "Morning Shift • Main Page",
     pin: "1111",
     metrics: {
-      total_revenue: 2100,
-      avg_rev_per_chat: 14,
-      apc: 34,
-      apv: 22,
-      arppu: 61.76,
-      ppv_open_rate: 31,
-      total_messages_sent: 1320,
-      total_chats: 150,
-      words: 12800,
+      total_revenue: 2350,
+      avg_rev_per_chat: 15,
+      apc: 38,
+      apv: 24,
+      arppu: 61.84,
+      ppv_open_rate: 33,
+      total_messages_sent: 1450,
+      total_chats: 156,
+      words: 14200,
       avg_response_time: 42
     },
     notes: [
       {
         id: "note_101",
-        text: "Strong PPV open rate; push slightly higher PPV pricing on repeat buyers.",
+        text: "Top performer across shifts; strong PPV conversion and fast replies.",
         updatedAt: new Date().toISOString()
       }
     ],
@@ -48,21 +103,21 @@ export const DEFAULT_CHATTERS = [
     shift: "Evening Shift • VIP Page",
     pin: "2222",
     metrics: {
-      total_revenue: 980,
-      avg_rev_per_chat: 7.5,
-      apc: 18,
-      apv: 16,
-      arppu: 54.44,
-      ppv_open_rate: 19,
-      total_messages_sent: 890,
-      total_chats: 130,
-      words: 7100,
-      avg_response_time: 78
+      total_revenue: 1950,
+      avg_rev_per_chat: 12.5,
+      apc: 31,
+      apv: 20,
+      arppu: 62.9,
+      ppv_open_rate: 27,
+      total_messages_sent: 1210,
+      total_chats: 156,
+      words: 11200,
+      avg_response_time: 65
     },
     notes: [
       {
         id: "note_102",
-        text: "Needs more rapport building before sending PPV offers.",
+        text: "Solid Green tier; push PPV pricing slightly higher to reach Blue Elite.",
         updatedAt: new Date().toISOString()
       }
     ],
@@ -135,10 +190,6 @@ function resolveEffectiveMetrics(rawMetrics) {
   return m;
 }
 
-/**
- * Returns the groups a chatter belongs to and computes the average target
- * for each metric across all those groups (or uses global default if ungrouped).
- */
 export function resolveChatterEffectiveTargets(chatterId, fields, groups = []) {
   const matchingGroups = (Array.isArray(groups) ? groups : []).filter(
     (g) => Array.isArray(g.memberIds) && g.memberIds.includes(chatterId)
@@ -169,8 +220,9 @@ export function resolveChatterEffectiveTargets(chatterId, fields, groups = []) {
   };
 }
 
-export function evaluateChatter(chatter, fields, groups = []) {
+export function evaluateChatter(chatter, fields, groups = [], rawTierConfig = DEFAULT_TIER_CONFIG) {
   const activeFields = Array.isArray(fields) && fields.length > 0 ? fields : DEFAULT_FIELDS;
+  const tierConfig = normalizeTierConfig(rawTierConfig);
   const metrics = resolveEffectiveMetrics(chatter.metrics);
   const { matchingGroups, effectiveTargets } = resolveChatterEffectiveTargets(
     chatter.id,
@@ -208,24 +260,127 @@ export function evaluateChatter(chatter, fields, groups = []) {
       ? Number((totalMarks / fieldBreakdown.length).toFixed(2))
       : 0;
 
-  // Updated Grading Thresholds: 0-39 Red, 40-69 Yellow, 70-100 Green
+  // 4-Tier System: 0-39 Red, 40-69 Yellow, 70-84 Green, 85-100 Blue
   let glow = "red";
-  let tierLabel = "Red Warning (0–39%)";
-
-  if (averageScore >= 70) {
+  if (averageScore > 84) {
+    glow = "blue";
+  } else if (averageScore >= 70) {
     glow = "green";
-    tierLabel = "Green Tier (70–100%)";
   } else if (averageScore >= 40) {
     glow = "yellow";
-    tierLabel = "Yellow Warning (40–69%)";
   }
+
+  const tierMeta = tierConfig[glow];
+  const tierLabel = `${tierMeta.name} (${tierMeta.rangeLabel})`;
 
   return {
     fieldBreakdown,
     averageScore,
     glow,
     tierLabel,
+    tierName: tierMeta.name,
+    tierColor: tierMeta.color,
     matchingGroups
+  };
+}
+
+/**
+ * Computes week-over-week score delta, multi-week history, and streaks
+ * from archived Past Weeks snapshots.
+ */
+export function computeChatterTrendAndStreak(chatter, currentScore, archives = [], currentWeekLabel = "This Week") {
+  const orderedArchives = Array.isArray(archives)
+    ? [...archives].sort((a, b) => new Date(b.archivedAt || 0) - new Date(a.archivedAt || 0))
+    : [];
+
+  const pastRecords = [];
+  for (const snap of orderedArchives) {
+    const found = (snap.chatters || []).find(
+      (c) =>
+        c.chatterId === chatter.id ||
+        String(c.name || "").trim().toLowerCase() === String(chatter.name || "").trim().toLowerCase()
+    );
+    if (found) {
+      pastRecords.push({
+        weekLabel: snap.weekLabel || "Past Week",
+        archivedAt: snap.archivedAt,
+        score: Number(found.averageScore || 0),
+        glow: found.glow || "red"
+      });
+    }
+  }
+
+  const history = [
+    ...pastRecords
+      .slice(0, 5)
+      .reverse()
+      .map((r) => ({ label: r.weekLabel, score: r.score, glow: r.glow, isCurrent: false })),
+    {
+      label: currentWeekLabel,
+      score: Number(currentScore || 0),
+      glow: currentScore > 84 ? "blue" : currentScore >= 70 ? "green" : currentScore >= 40 ? "yellow" : "red",
+      isCurrent: true
+    }
+  ];
+
+  if (pastRecords.length === 0) {
+    return {
+      hasHistory: false,
+      delta: 0,
+      direction: "new",
+      streakCount: currentScore >= 70 ? 1 : 0,
+      streakType: currentScore >= 70 ? "high_tier" : "none",
+      previousScore: null,
+      history
+    };
+  }
+
+  const previousScore = pastRecords[0].score;
+  const delta = Number((currentScore - previousScore).toFixed(1));
+  let direction = "flat";
+  if (delta >= 1) direction = "up";
+  else if (delta <= -1) direction = "down";
+
+  // Count consecutive weeks in Green/Blue (70%+) starting with current week
+  let highTierStreak = 0;
+  if (currentScore >= 70) {
+    highTierStreak = 1;
+    for (const rec of pastRecords) {
+      if (rec.score >= 70) highTierStreak++;
+      else break;
+    }
+  }
+
+  // Or count consecutive week-over-week score improvements
+  let climbStreak = 0;
+  let compareVal = currentScore;
+  for (const rec of pastRecords) {
+    if (compareVal - rec.score >= 1) {
+      climbStreak++;
+      compareVal = rec.score;
+    } else {
+      break;
+    }
+  }
+
+  const streakCount = Math.max(highTierStreak, climbStreak);
+  const streakType =
+    highTierStreak >= 2
+      ? "high_tier"
+      : climbStreak >= 2
+      ? "climbing"
+      : highTierStreak === 1
+      ? "high_tier"
+      : "none";
+
+  return {
+    hasHistory: true,
+    delta,
+    direction,
+    streakCount,
+    streakType,
+    previousScore,
+    history
   };
 }
 
