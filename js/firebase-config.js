@@ -22,12 +22,12 @@ import {
 
 // 1. Paste your Firebase Web App credentials here
 const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyDtymu8HJgcxS6lUe6mRvgbY9jVM0cM0CA",
+  authDomain: "chatter-analytics.firebaseapp.com",
+  projectId: "chatter-analytics",
+  storageBucket: "chatter-analytics.firebasestorage.app",
+  messagingSenderId: "829817380487",
+  appId: "1:829817380487:web:ba763d110926f55b836222"
 };
 
 // 2. Full-Access Manager UIDs (can view, add, edit, delete, group, import, reset)
