@@ -3,9 +3,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function isAdminManager() {
       return request.auth != null && request.auth.uid in [
-         "VzjkQE84Exa3i7KuH33mnNJz4kf1",
-        "dkiWgHohSqhQysCPbQaNBbenJgn1",
-        "rdyCO6x6UsMuUXIYxNnTpla9TVh1"
+        "VzjkQE84Exa3i7KuH33mnNJz4kf",
+        "dkiWgHohSqhQysCPbQaNBbenJgn",
+        "rdyC06x6UsMuUXIYxNnTpla9TVh"
       ];
     }
 
