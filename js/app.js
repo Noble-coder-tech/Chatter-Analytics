@@ -121,13 +121,22 @@ let state = {
   archives: []
 };
 
-let authSession = {
-  mode: "unconfigured",
-  user: null,
-  role: "admin",
-  isAuthorized: true,
-  canEdit: true
-};
+// Starts locked until Firebase verifies the user's UID (prevents pre-auth flash)
+let authSession = isCloudEnabled()
+  ? {
+      mode: "loading",
+      user: null,
+      role: "none",
+      isAuthorized: false,
+      canEdit: false
+    }
+  : {
+      mode: "unconfigured",
+      user: null,
+      role: "admin",
+      isAuthorized: true,
+      canEdit: true
+    };
 
 let currentTab = "tab-manager";
 let activeDetailChatterId = null;
@@ -217,7 +226,6 @@ function updateTabAndLockVisibility() {
     authBtn.textContent = "UID Setup";
   }
 
-  // Toggle read-only vs full-admin controls
   viewerBanner?.classList.toggle("hidden", !(viewable && !editable));
   adminControls?.classList.toggle("hidden", !editable);
   createGroupBtn?.classList.toggle("hidden", !editable);
@@ -288,7 +296,6 @@ async function upsertChatter(chatter) {
 async function removeChatter(chatterId) {
   if (!canEditDashboard()) return;
   state.chatters = state.chatters.filter((c) => c.id !== chatterId);
-  // Also remove deleted chatter from any groups
   state.groups = state.groups.map((g) => ({
     ...g,
     memberIds: (g.memberIds || []).filter((id) => id !== chatterId)
@@ -355,7 +362,6 @@ function renderChatterGrid() {
   const glowFilter = document.getElementById("filter-glow")?.value || "all";
   const editable = canEditDashboard();
 
-  // Every chatter shows up normally on the Manager Dashboard
   const evaluated = state.chatters
     .map((chatter) => ({
       chatter,
@@ -512,10 +518,6 @@ function renderChatterGrid() {
     });
   }
 }
-
-// ==========================================================================
-// Dedicated Groups View Rendering & Management
-// ==========================================================================
 
 function renderGroupsView() {
   const grid = document.getElementById("groups-grid");
@@ -1058,7 +1060,6 @@ function bindEvents() {
   document.getElementById("filter-glow")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
 
-  // Groups Modal Open & Save
   document.getElementById("btn-open-create-group")?.addEventListener("click", () => {
     openGroupEditorModal(null);
   });
