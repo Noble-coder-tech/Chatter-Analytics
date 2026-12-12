@@ -22,19 +22,19 @@ import {
 
 // 1. Paste your Firebase Web App credentials here
 const firebaseConfig = {
-  apiKey: "AIzaSyDtymu8HJgcxS6lUe6mRvgbY9jVM0cM0CA",
-  authDomain: "chatter-analytics.firebaseapp.com",
-  projectId: "chatter-analytics",
-  storageBucket: "chatter-analytics.firebasestorage.app",
-  messagingSenderId: "829817380487",
-  appId: "1:829817380487:web:ba763d110926f55b836222"
+  apiKey: "YOUR_FIREBASE_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
 };
 
 // 2. Full-Access Manager UIDs (can view, add, edit, delete, group, import, reset)
-export const AUTHORIZED_MANAGER_UIDS = [
-  "VzjkQE84Exa3i7KuH33mnNJz4kf1",
-  "dkiWgHohSqhQysCPbQaNBbenJgn1",
-  "rdyCO6x6UsMuUXIYxNnTpla9TVh1"
+export const ADMIN_MANAGER_UIDS = [
+  "VzjkQE84Exa3i7KuH33mnNJz4kf",
+        "dkiWgHohSqhQysCPbQaNBbenJgn",
+        "rdyC06x6UsMuUXIYxNnTpla9TVh"
 ];
 
 // 3. Read-Only Viewer UID (can view Manager Dashboard, Groups & Past Weeks analytics only)
@@ -66,8 +66,10 @@ export function isCloudEnabled() {
 
 export function getUidRole(uid) {
   if (!uid) return "none";
-  if (ADMIN_MANAGER_UIDS.includes(uid)) return "admin";
-  if (VIEWER_UIDS.includes(uid)) return "viewer";
+  const adminList = Array.isArray(ADMIN_MANAGER_UIDS) ? ADMIN_MANAGER_UIDS : [];
+  const viewerList = Array.isArray(VIEWER_UIDS) ? VIEWER_UIDS : [];
+  if (adminList.includes(uid)) return "admin";
+  if (viewerList.includes(uid)) return "viewer";
   return "none";
 }
 
