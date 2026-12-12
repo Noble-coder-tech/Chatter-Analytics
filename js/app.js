@@ -1,5 +1,6 @@
 // ==========================================================================
-// Main Application Controller — ChatterPulse (Export CSV + Team Sync + Auth)
+// Main Application Controller — ChatterPulse
+// (0-39/40-69/70-100 Grading + 3 Admin UIDs & 1 Viewer UID + Multi-Group Targets)
 // ==========================================================================
 
 import {
@@ -116,19 +117,33 @@ let state = {
   weekLabel: getCurrentWeekLabel(),
   fields: initialFields,
   chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, initialFields),
+  groups: [],
   archives: []
 };
 
 let authSession = {
   mode: "unconfigured",
   user: null,
-  isAuthorized: false
+  role: "admin",
+  isAuthorized: true,
+  canEdit: true
 };
 
 let currentTab = "tab-manager";
 let activeDetailChatterId = null;
+let editingGroupId = null;
 let pendingTeamEntries = null;
 let unsubscribeCloudListeners = [];
+
+function canEditDashboard() {
+  if (!isCloudEnabled()) return true;
+  return Boolean(authSession.isAuthorized && authSession.canEdit);
+}
+
+function canViewDashboard() {
+  if (!isCloudEnabled()) return true;
+  return Boolean(authSession.isAuthorized);
+}
 
 function setSyncStatus(label, isLive = true) {
   const textEl = document.getElementById("sync-status-text");
@@ -159,32 +174,36 @@ function showTeamCsvBanner(message, isError = false) {
   banner.textContent = message;
 }
 
-function canAccessManagerViews() {
-  if (isCloudEnabled()) {
-    return Boolean(authSession.isAuthorized);
-  }
-  return true;
-}
-
 function updateTabAndLockVisibility() {
   const lockScreen = document.getElementById("auth-lock-screen");
   const viewManager = document.getElementById("view-manager");
+  const viewGroups = document.getElementById("view-groups");
   const viewUpload = document.getElementById("view-upload");
   const viewArchive = document.getElementById("view-archive");
   const badgeEl = document.getElementById("auth-user-badge");
   const authBtn = document.getElementById("btn-auth-action");
+  const viewerBanner = document.getElementById("viewer-readonly-banner");
+  const adminControls = document.getElementById("manager-admin-controls");
+  const createGroupBtn = document.getElementById("btn-open-create-group");
+  const portalControls = document.getElementById("portal-upload-controls");
+  const portalReadonlyNotice = document.getElementById("portal-readonly-notice");
+
+  const editable = canEditDashboard();
+  const viewable = canViewDashboard();
 
   document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
   document.getElementById(currentTab)?.classList.add("active");
 
   viewManager.classList.add("hidden");
+  viewGroups.classList.add("hidden");
   viewUpload.classList.add("hidden");
   viewArchive.classList.add("hidden");
   lockScreen.classList.add("hidden");
 
   if (isCloudEnabled()) {
-    if (authSession.isAuthorized && authSession.user) {
-      badgeEl.textContent = `UID: ${authSession.user.uid.slice(0, 8)}…`;
+    if (viewable && authSession.user) {
+      const roleTag = authSession.role === "viewer" ? "Viewer" : "Admin";
+      badgeEl.textContent = `${roleTag} • ${authSession.user.uid.slice(0, 6)}…`;
       badgeEl.classList.remove("hidden");
       authBtn.textContent = "Sign Out";
     } else {
@@ -195,32 +214,43 @@ function updateTabAndLockVisibility() {
   } else {
     badgeEl.textContent = "Local Preview Mode";
     badgeEl.classList.remove("hidden");
-    authBtn.textContent = "3-UID Setup";
+    authBtn.textContent = "UID Setup";
   }
+
+  // Toggle read-only vs full-admin controls
+  viewerBanner?.classList.toggle("hidden", !(viewable && !editable));
+  adminControls?.classList.toggle("hidden", !editable);
+  createGroupBtn?.classList.toggle("hidden", !editable);
+  portalControls?.classList.toggle("hidden", !editable);
+  portalReadonlyNotice?.classList.toggle("hidden", editable);
 
   if (currentTab === "tab-upload") {
     viewUpload.classList.remove("hidden");
     return;
   }
 
-  if (!canAccessManagerViews()) {
+  if (!viewable) {
     lockScreen.classList.remove("hidden");
     return;
   }
 
   if (currentTab === "tab-manager") {
     viewManager.classList.remove("hidden");
+  } else if (currentTab === "tab-groups") {
+    viewGroups.classList.remove("hidden");
   } else if (currentTab === "tab-archive") {
     viewArchive.classList.remove("hidden");
   }
 }
 
 async function persistFullState() {
+  if (!canEditDashboard()) return;
   saveLocalState(state);
   if (isCloudEnabled() && authSession.isAuthorized) {
     await cloudSaveConfig({
       weekLabel: state.weekLabel,
-      fields: state.fields
+      fields: state.fields,
+      groups: state.groups
     });
     for (const chatter of state.chatters) {
       await cloudSaveChatter(chatter);
@@ -228,7 +258,20 @@ async function persistFullState() {
   }
 }
 
+async function persistConfigOnly() {
+  if (!canEditDashboard()) return;
+  saveLocalState(state);
+  if (isCloudEnabled() && authSession.isAuthorized) {
+    await cloudSaveConfig({
+      weekLabel: state.weekLabel,
+      fields: state.fields,
+      groups: state.groups
+    });
+  }
+}
+
 async function upsertChatter(chatter) {
+  if (!canEditDashboard()) return;
   const idx = state.chatters.findIndex((c) => c.id === chatter.id);
   if (idx >= 0) {
     state.chatters[idx] = chatter;
@@ -243,13 +286,28 @@ async function upsertChatter(chatter) {
 }
 
 async function removeChatter(chatterId) {
+  if (!canEditDashboard()) return;
   state.chatters = state.chatters.filter((c) => c.id !== chatterId);
+  // Also remove deleted chatter from any groups
+  state.groups = state.groups.map((g) => ({
+    ...g,
+    memberIds: (g.memberIds || []).filter((id) => id !== chatterId)
+  }));
   saveLocalState(state);
   if (isCloudEnabled() && authSession.isAuthorized) {
     await cloudDeleteChatter(chatterId);
+    await cloudSaveConfig({
+      weekLabel: state.weekLabel,
+      fields: state.fields,
+      groups: state.groups
+    });
   }
   renderAll();
 }
+
+// ==========================================================================
+// Rendering Functions
+// ==========================================================================
 
 function renderAll() {
   const weekEl = document.getElementById("active-week-label");
@@ -257,6 +315,7 @@ function renderAll() {
 
   renderSummaryStats();
   renderChatterGrid();
+  renderGroupsView();
   renderFieldsManager();
   renderArchiveView();
   updateTabAndLockVisibility();
@@ -275,7 +334,7 @@ function renderSummaryStats() {
 
   state.chatters.forEach((chatter) => {
     teamRevenue += Number(chatter.metrics?.total_revenue || 0);
-    const evalRes = evaluateChatter(chatter, state.fields);
+    const evalRes = evaluateChatter(chatter, state.fields, state.groups);
     scoreSum += evalRes.averageScore;
     if (evalRes.glow === "green") greenCount++;
     if (evalRes.glow === "red") redCount++;
@@ -294,11 +353,13 @@ function renderChatterGrid() {
   const grid = document.getElementById("chatter-grid");
   const searchQuery = (document.getElementById("search-chatter")?.value || "").toLowerCase().trim();
   const glowFilter = document.getElementById("filter-glow")?.value || "all";
+  const editable = canEditDashboard();
 
+  // Every chatter shows up normally on the Manager Dashboard
   const evaluated = state.chatters
     .map((chatter) => ({
       chatter,
-      evaluation: evaluateChatter(chatter, state.fields)
+      evaluation: evaluateChatter(chatter, state.fields, state.groups)
     }))
     .filter(({ chatter, evaluation }) => {
       const matchesName = !searchQuery || chatter.name.toLowerCase().includes(searchQuery);
@@ -340,6 +401,18 @@ function renderChatterGrid() {
           ? "bg-amber-500"
           : "bg-red-500";
 
+      const groupPillsHtml =
+        evaluation.matchingGroups.length > 0
+          ? `<div class="flex flex-wrap gap-1 mt-1.5">
+              ${evaluation.matchingGroups
+                .map(
+                  (g) =>
+                    `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EFEBE9] text-[#4E342E] border border-[#D7CCC8]">${escapeHtml(g.name)}</span>`
+                )
+                .join("")}
+             </div>`
+          : "";
+
       const fieldRowsHtml = evaluation.fieldBreakdown
         .map(
           (item) => `
@@ -348,7 +421,8 @@ function renderChatterGrid() {
               <span class="font-medium text-[#4E342E] truncate pr-2">${escapeHtml(item.label)}</span>
               <span class="font-bold text-[#3E2723] shrink-0">
                 ${formatMetricValue(item.rawValue, item.unit)}
-                <span class="text-[11px] font-semibold text-[#8D6E63]">(${item.mark.toFixed(0)}%)</span>
+                <span class="text-[10px] font-normal text-[#8D6E63]">/ ${formatMetricValue(item.target, item.unit)}</span>
+                <span class="text-[11px] font-semibold text-[#5D4037]">(${item.mark.toFixed(0)}%)</span>
               </span>
             </div>
             <div class="mark-track mt-1">
@@ -368,6 +442,21 @@ function renderChatterGrid() {
         ? new Date(chatter.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
         : "—";
 
+      const footerButtonsHtml = editable
+        ? `
+          <button data-open-detail="${chatter.id}" class="flex-1 bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold py-2 px-3 rounded-xl transition">
+            Edit & Notes
+          </button>
+          <button data-delete-chatter="${chatter.id}" class="bg-[#EFEBE9] hover:bg-red-100 text-[#5D4037] hover:text-red-700 text-xs font-bold py-2 px-3 rounded-xl transition">
+            Delete
+          </button>
+        `
+        : `
+          <button data-open-detail="${chatter.id}" class="w-full bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] text-xs font-bold py-2 px-3 rounded-xl transition">
+            View Breakdown & Notes
+          </button>
+        `;
+
       return `
         <article class="chatter-card ${glowClass} p-5 flex flex-col justify-between space-y-4">
           <div class="space-y-3">
@@ -375,6 +464,7 @@ function renderChatterGrid() {
               <div>
                 <h3 class="font-bold text-lg text-[#2C1A12] leading-tight">${escapeHtml(chatter.name)}</h3>
                 <p class="text-xs text-[#8D6E63] mt-0.5">${escapeHtml(chatter.shift || "Assigned Shift")} • Sync ${updatedTime}</p>
+                ${groupPillsHtml}
               </div>
               <div class="text-right shrink-0">
                 <span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold border ${badgeStyle}">
@@ -399,12 +489,7 @@ function renderChatterGrid() {
           </div>
 
           <div class="flex items-center justify-between pt-2 border-t border-[#EFEBE9] gap-2">
-            <button data-open-detail="${chatter.id}" class="flex-1 bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold py-2 px-3 rounded-xl transition">
-              Edit & Notes
-            </button>
-            <button data-delete-chatter="${chatter.id}" class="bg-[#EFEBE9] hover:bg-red-100 text-[#5D4037] hover:text-red-700 text-xs font-bold py-2 px-3 rounded-xl transition">
-              Delete
-            </button>
+            ${footerButtonsHtml}
           </div>
         </article>
       `;
@@ -415,15 +500,176 @@ function renderChatterGrid() {
     btn.addEventListener("click", () => openChatterDetailModal(btn.dataset.openDetail));
   });
 
-  grid.querySelectorAll("[data-delete-chatter]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const id = btn.dataset.deleteChatter;
-      const target = state.chatters.find((c) => c.id === id);
-      if (confirm(`Delete chatter "${target?.name || id}" and all their data?`)) {
-        await removeChatter(id);
-      }
+  if (editable) {
+    grid.querySelectorAll("[data-delete-chatter]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.deleteChatter;
+        const target = state.chatters.find((c) => c.id === id);
+        if (confirm(`Delete chatter "${target?.name || id}" and all their data?`)) {
+          await removeChatter(id);
+        }
+      });
     });
-  });
+  }
+}
+
+// ==========================================================================
+// Dedicated Groups View Rendering & Management
+// ==========================================================================
+
+function renderGroupsView() {
+  const grid = document.getElementById("groups-grid");
+  if (!grid) return;
+
+  const editable = canEditDashboard();
+
+  if (!Array.isArray(state.groups) || state.groups.length === 0) {
+    grid.innerHTML = `
+      <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-[#E6DCD5]">
+        <p class="font-semibold text-[#5D4037]">No chatter groups created yet.</p>
+        <p class="text-xs text-[#8D6E63] mt-1">
+          Click "+ Create Group" to group chatters together, name the group, and set custom targets. Chatters can belong to multiple groups at once.
+        </p>
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = state.groups
+    .map((group) => {
+      const members = (group.memberIds || [])
+        .map((id) => state.chatters.find((c) => c.id === id))
+        .filter(Boolean);
+
+      const membersHtml =
+        members.length > 0
+          ? members
+              .map((m) => {
+                const ev = evaluateChatter(m, state.fields, state.groups);
+                return `
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FAF7F5] border border-[#D7CCC8] text-[#3E2723]">
+                    ${escapeHtml(m.name)}
+                    <span class="text-[10px] font-extrabold text-[#6D4C41]">(${ev.averageScore.toFixed(0)}%)</span>
+                  </span>
+                `;
+              })
+              .join("")
+          : `<span class="text-xs text-[#8D6E63] italic">No chatters assigned to this group yet.</span>`;
+
+      const targetsHtml = state.fields
+        .map((f) => {
+          const val = Number(group.targets?.[f.key] ?? f.target);
+          return `
+            <div class="flex items-center justify-between text-xs py-1 border-b border-[#F5EFEA] last:border-none">
+              <span class="text-[#4E342E] font-medium">${escapeHtml(f.label)}</span>
+              <span class="font-bold text-[#3E2723]">${formatMetricValue(val, f.unit)}</span>
+            </div>
+          `;
+        })
+        .join("");
+
+      const actionsHtml = editable
+        ? `
+          <div class="flex items-center gap-2 pt-3 border-t border-[#EFEBE9]">
+            <button data-edit-group="${group.id}" class="flex-1 bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold py-2 px-3 rounded-xl transition">
+              Rename / Edit Members & Targets
+            </button>
+            <button data-delete-group="${group.id}" class="bg-[#EFEBE9] hover:bg-red-100 text-[#5D4037] hover:text-red-700 text-xs font-bold py-2 px-3 rounded-xl transition">
+              Delete
+            </button>
+          </div>
+        `
+        : "";
+
+      return `
+        <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+              <div>
+                <h3 class="font-bold text-lg text-[#3E2723]">${escapeHtml(group.name)}</h3>
+                <p class="text-xs text-[#8D6E63]">${members.length} Chatter(s) in group</p>
+              </div>
+              <span class="px-3 py-1 rounded-full text-xs font-bold bg-[#EFEBE9] text-[#3E2723]">
+                Group Targets
+              </span>
+            </div>
+
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-[#8D6E63] mb-1.5">Assigned Chatters</p>
+              <div class="flex flex-wrap gap-1.5">${membersHtml}</div>
+            </div>
+
+            <div class="bg-[#FAF7F5] rounded-xl p-3 border border-[#EFEBE9] max-h-56 overflow-y-auto">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-[#8D6E63] mb-1">Group 100% Benchmarks</p>
+              ${targetsHtml}
+            </div>
+          </div>
+
+          ${actionsHtml}
+        </div>
+      `;
+    })
+    .join("");
+
+  if (editable) {
+    grid.querySelectorAll("[data-edit-group]").forEach((btn) => {
+      btn.addEventListener("click", () => openGroupEditorModal(btn.dataset.editGroup));
+    });
+
+    grid.querySelectorAll("[data-delete-group]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.deleteGroup;
+        const target = state.groups.find((g) => g.id === id);
+        if (confirm(`Delete group "${target?.name || id}"? Chatters will remain on the Manager Dashboard.`)) {
+          state.groups = state.groups.filter((g) => g.id !== id);
+          await persistConfigOnly();
+          renderAll();
+        }
+      });
+    });
+  }
+}
+
+function openGroupEditorModal(groupId = null) {
+  if (!canEditDashboard()) return;
+  editingGroupId = groupId;
+  const existing = groupId ? state.groups.find((g) => g.id === groupId) : null;
+
+  document.getElementById("group-modal-title").textContent = existing
+    ? `Edit Group: ${existing.name}`
+    : "Create Chatter Group";
+  document.getElementById("group-name-input").value = existing ? existing.name : "";
+
+  const memberIds = new Set(existing?.memberIds || []);
+  const checklist = document.getElementById("group-members-checklist");
+  checklist.innerHTML =
+    state.chatters.length > 0
+      ? state.chatters
+          .map(
+            (c) => `
+            <label class="flex items-center gap-2 bg-white px-3 py-2 rounded-lg border border-[#E6DCD5] text-xs font-semibold text-[#3E2723] cursor-pointer">
+              <input type="checkbox" name="group_member" value="${c.id}" ${memberIds.has(c.id) ? "checked" : ""} class="rounded border-[#BCAAA4]" />
+              <span class="truncate">${escapeHtml(c.name)}</span>
+            </label>
+          `
+          )
+          .join("")
+      : `<p class="text-xs text-[#8D6E63] col-span-full">Add chatters on the Manager Dashboard first.</p>`;
+
+  const targetsContainer = document.getElementById("group-targets-inputs");
+  targetsContainer.innerHTML = state.fields
+    .map((f) => {
+      const val = Number(existing?.targets?.[f.key] ?? f.target);
+      return `
+        <div class="bg-[#FAF7F5] p-2.5 rounded-xl border border-[#E6DCD5]">
+          <label class="block text-[11px] font-bold text-[#5D4037] mb-1">${escapeHtml(f.label)} ${f.unit ? `(${f.unit})` : ""}</label>
+          <input type="number" step="any" min="0.01" name="group_target_${f.key}" value="${val}" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#3E2723]" />
+        </div>
+      `;
+    })
+    .join("");
+
+  document.getElementById("modal-group-editor").classList.remove("hidden");
 }
 
 function renderFieldsManager() {
@@ -442,7 +688,7 @@ function renderFieldsManager() {
           </p>
         </div>
         <div class="flex items-center gap-2">
-          <label class="text-[11px] font-semibold text-[#5D4037]">Target:</label>
+          <label class="text-[11px] font-semibold text-[#5D4037]">Default Target:</label>
           <input type="number" step="any" min="0.01" data-target-key="${field.key}" value="${field.target}" class="w-24 bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-1 text-xs font-semibold text-[#3E2723]" />
           <button type="button" data-delete-field="${field.key}" class="bg-[#EFEBE9] hover:bg-red-100 text-[#5D4037] hover:text-red-700 text-xs font-bold px-2.5 py-1 rounded-lg">
             Remove
@@ -455,6 +701,7 @@ function renderFieldsManager() {
 
   list.querySelectorAll("[data-target-key]").forEach((input) => {
     input.addEventListener("change", async (e) => {
+      if (!canEditDashboard()) return;
       const key = e.target.dataset.targetKey;
       const val = Number(e.target.value);
       if (val > 0) {
@@ -467,6 +714,7 @@ function renderFieldsManager() {
 
   list.querySelectorAll("[data-delete-field]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (!canEditDashboard()) return;
       if (state.fields.length <= 1) {
         alert("At least one tracked field must remain.");
         return;
@@ -488,18 +736,29 @@ function openChatterDetailModal(chatterId) {
 }
 
 function renderChatterDetailModal(chatter) {
-  const evaluation = evaluateChatter(chatter, state.fields);
+  const editable = canEditDashboard();
+  const evaluation = evaluateChatter(chatter, state.fields, state.groups);
+  const groupNames =
+    evaluation.matchingGroups.length > 0
+      ? `Groups: ${evaluation.matchingGroups.map((g) => g.name).join(", ")}`
+      : "Ungrouped (Global Targets)";
+
   document.getElementById("detail-chatter-name").textContent = chatter.name;
-  document.getElementById("detail-chatter-meta").textContent = `${chatter.shift || "Shift"} • PIN: ${chatter.pin || "—"}`;
+  document.getElementById("detail-chatter-meta").textContent = `${chatter.shift || "Shift"} • ${groupNames}`;
   document.getElementById("detail-live-score").textContent = `${evaluation.averageScore.toFixed(1)}% (${evaluation.glow.toUpperCase()})`;
 
+  document.getElementById("detail-save-metrics-row")?.classList.toggle("hidden", !editable);
+  document.getElementById("detail-add-note-row")?.classList.toggle("hidden", !editable);
+
   const inputsContainer = document.getElementById("detail-metrics-inputs");
-  inputsContainer.innerHTML = state.fields
+  inputsContainer.innerHTML = evaluation.fieldBreakdown
     .map(
       (f) => `
       <div class="bg-[#FAF7F5] p-2.5 rounded-xl border border-[#E6DCD5]">
-        <label class="block text-[11px] font-bold text-[#5D4037] mb-1">${escapeHtml(f.label)} ${f.unit ? `(${f.unit})` : ""}</label>
-        <input type="number" step="any" min="0" name="metric_${f.key}" value="${Number(chatter.metrics?.[f.key] ?? 0)}" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#3E2723]" />
+        <label class="block text-[11px] font-bold text-[#5D4037] mb-1">
+          ${escapeHtml(f.label)} <span class="font-normal text-[#8D6E63]">(Target: ${formatMetricValue(f.target, f.unit)})</span>
+        </label>
+        <input type="number" step="any" min="0" name="metric_${f.key}" ${editable ? "" : "disabled"} value="${Number(f.rawValue ?? 0)}" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#3E2723] disabled:opacity-70" />
       </div>
     `
     )
@@ -517,10 +776,14 @@ function renderChatterDetailModal(chatter) {
         <div class="bg-[#FAF7F5] border border-[#E6DCD5] rounded-xl p-3 space-y-2" data-note-id="${note.id}">
           <div class="flex items-center justify-between text-[10px] text-[#8D6E63]">
             <span>Saved: ${new Date(note.updatedAt || note.createdAt).toLocaleString()}</span>
-            <div class="flex items-center gap-2">
-              <button type="button" data-edit-note="${note.id}" class="font-bold text-[#5D4037] hover:text-[#2C1A12]">Edit</button>
-              <button type="button" data-del-note="${note.id}" class="font-bold text-red-600 hover:text-red-800">Delete</button>
-            </div>
+            ${
+              editable
+                ? `<div class="flex items-center gap-2">
+                    <button type="button" data-edit-note="${note.id}" class="font-bold text-[#5D4037] hover:text-[#2C1A12]">Edit</button>
+                    <button type="button" data-del-note="${note.id}" class="font-bold text-red-600 hover:text-red-800">Delete</button>
+                   </div>`
+                : ""
+            }
           </div>
           <p class="note-text text-xs text-[#2C1A12] whitespace-pre-wrap">${escapeHtml(note.text)}</p>
         </div>
@@ -528,25 +791,27 @@ function renderChatterDetailModal(chatter) {
       )
       .join("");
 
-    notesList.querySelectorAll("[data-edit-note]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const noteId = btn.dataset.editNote;
-        const currentNote = notes.find((n) => n.id === noteId);
-        const updatedText = prompt("Edit coaching note:", currentNote?.text || "");
-        if (updatedText !== null && updatedText.trim() !== "") {
-          const updatedChatter = editChatterNote(chatter, noteId, updatedText);
-          await upsertChatter(updatedChatter);
-        }
+    if (editable) {
+      notesList.querySelectorAll("[data-edit-note]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const noteId = btn.dataset.editNote;
+          const currentNote = notes.find((n) => n.id === noteId);
+          const updatedText = prompt("Edit coaching note:", currentNote?.text || "");
+          if (updatedText !== null && updatedText.trim() !== "") {
+            const updatedChatter = editChatterNote(chatter, noteId, updatedText);
+            await upsertChatter(updatedChatter);
+          }
+        });
       });
-    });
 
-    notesList.querySelectorAll("[data-del-note]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const noteId = btn.dataset.delNote;
-        const updatedChatter = deleteChatterNote(chatter, noteId);
-        await upsertChatter(updatedChatter);
+      notesList.querySelectorAll("[data-del-note]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const noteId = btn.dataset.delNote;
+          const updatedChatter = deleteChatterNote(chatter, noteId);
+          await upsertChatter(updatedChatter);
+        });
       });
-    });
+    }
   }
 }
 
@@ -574,7 +839,7 @@ function renderArchiveView() {
     container.innerHTML = `
       <div class="bg-white rounded-2xl p-8 text-center border border-[#E6DCD5]">
         <p class="font-semibold text-[#5D4037]">No archived weeks yet.</p>
-        <p class="text-xs text-[#8D6E63] mt-1">Click "End Week & Reset" on the Manager Dashboard to archive everything into Past Weeks.</p>
+        <p class="text-xs text-[#8D6E63] mt-1">Archived weeks appear here after an Admin runs "End Week & Reset".</p>
       </div>
     `;
     return;
@@ -654,6 +919,7 @@ function escapeHtml(str) {
 }
 
 async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListId, previewCountId, inputId) {
+  if (!canEditDashboard()) return;
   const feedback = document.getElementById(bannerId);
   const previewBox = document.getElementById(previewBoxId);
   const previewList = document.getElementById(previewListId);
@@ -665,7 +931,7 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
   for (const entry of entries) {
     const target = findMatchingChatter(state.chatters, entry);
     if (target) {
-      const simEval = evaluateChatter({ ...target, metrics: entry.metrics }, state.fields);
+      const simEval = evaluateChatter({ ...target, metrics: entry.metrics }, state.fields, state.groups);
       matched.push({ target, entry, simEval });
     } else {
       unmatched.push(entry.chatterName);
@@ -732,7 +998,7 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
 }
 
 function bindEvents() {
-  const tabs = ["tab-manager", "tab-upload", "tab-archive"];
+  const tabs = ["tab-manager", "tab-groups", "tab-upload", "tab-archive"];
   tabs.forEach((tabId) => {
     document.getElementById(tabId)?.addEventListener("click", () => {
       currentTab = tabId;
@@ -742,7 +1008,7 @@ function bindEvents() {
 
   document.getElementById("btn-auth-action")?.addEventListener("click", async () => {
     if (!isCloudEnabled()) {
-      alert("Open js/firebase-config.js and paste your Firebase project config + your 3 authorized manager UIDs.");
+      alert("Open js/firebase-config.js and paste your Firebase project config + your 3 ADMIN_MANAGER_UIDS and 1 VIEWER_UIDS.");
       return;
     }
     if (authSession.isAuthorized) {
@@ -782,6 +1048,9 @@ function bindEvents() {
       if (btn.dataset.closeModal === "modal-chatter-detail") {
         activeDetailChatterId = null;
       }
+      if (btn.dataset.closeModal === "modal-group-editor") {
+        editingGroupId = null;
+      }
     });
   });
 
@@ -789,11 +1058,56 @@ function bindEvents() {
   document.getElementById("filter-glow")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
 
+  // Groups Modal Open & Save
+  document.getElementById("btn-open-create-group")?.addEventListener("click", () => {
+    openGroupEditorModal(null);
+  });
+
+  document.getElementById("form-group-editor")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!canEditDashboard()) return;
+
+    const groupName = document.getElementById("group-name-input").value.trim();
+    if (!groupName) return;
+
+    const selectedMembers = Array.from(
+      e.target.querySelectorAll('input[name="group_member"]:checked')
+    ).map((cb) => cb.value);
+
+    const formData = new FormData(e.target);
+    const groupTargets = {};
+    state.fields.forEach((f) => {
+      const val = Number(formData.get(`group_target_${f.key}`));
+      groupTargets[f.key] = Number.isFinite(val) && val > 0 ? val : Number(f.target);
+    });
+
+    if (editingGroupId) {
+      state.groups = state.groups.map((g) =>
+        g.id === editingGroupId
+          ? { ...g, name: groupName, memberIds: selectedMembers, targets: groupTargets }
+          : g
+      );
+    } else {
+      state.groups.push({
+        id: `group_${Date.now()}`,
+        name: groupName,
+        memberIds: selectedMembers,
+        targets: groupTargets
+      });
+    }
+
+    editingGroupId = null;
+    document.getElementById("modal-group-editor").classList.add("hidden");
+    await persistConfigOnly();
+    renderAll();
+  });
+
   document.getElementById("btn-download-team-template")?.addEventListener("click", () => {
     downloadTeamCsvTemplate(state.chatters, state.fields);
   });
 
   document.getElementById("team-csv-input")?.addEventListener("change", async (e) => {
+    if (!canEditDashboard()) return;
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
@@ -811,6 +1125,7 @@ function bindEvents() {
   });
 
   document.getElementById("portal-team-csv-input")?.addEventListener("change", async (e) => {
+    if (!canEditDashboard()) return;
     const file = e.target.files?.[0];
     const feedback = document.getElementById("portal-upload-feedback");
     const previewBox = document.getElementById("portal-preview-box");
@@ -839,7 +1154,7 @@ function bindEvents() {
   });
 
   document.getElementById("btn-confirm-portal-team-submit")?.addEventListener("click", async () => {
-    if (!Array.isArray(pendingTeamEntries) || pendingTeamEntries.length === 0) return;
+    if (!canEditDashboard() || !Array.isArray(pendingTeamEntries) || pendingTeamEntries.length === 0) return;
 
     for (const { target, entry } of pendingTeamEntries) {
       const updated = {
@@ -868,11 +1183,13 @@ function bindEvents() {
   });
 
   document.getElementById("btn-open-add-chatter")?.addEventListener("click", () => {
+    if (!canEditDashboard()) return;
     document.getElementById("modal-add-chatter").classList.remove("hidden");
   });
 
   document.getElementById("form-add-chatter")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!canEditDashboard()) return;
     const name = document.getElementById("new-chatter-name").value.trim();
     const shift = document.getElementById("new-chatter-shift").value.trim() || "Assigned Shift";
     const pin = document.getElementById("new-chatter-pin").value.trim() || "0000";
@@ -899,7 +1216,7 @@ function bindEvents() {
 
   document.getElementById("form-edit-metrics")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!activeDetailChatterId) return;
+    if (!canEditDashboard() || !activeDetailChatterId) return;
     const chatter = state.chatters.find((c) => c.id === activeDetailChatterId);
     if (!chatter) return;
 
@@ -919,7 +1236,7 @@ function bindEvents() {
   });
 
   document.getElementById("btn-add-note")?.addEventListener("click", async () => {
-    if (!activeDetailChatterId) return;
+    if (!canEditDashboard() || !activeDetailChatterId) return;
     const input = document.getElementById("new-note-input");
     const text = input.value.trim();
     if (!text) return;
@@ -933,12 +1250,14 @@ function bindEvents() {
   });
 
   document.getElementById("btn-open-fields-modal")?.addEventListener("click", () => {
+    if (!canEditDashboard()) return;
     renderFieldsManager();
     document.getElementById("modal-fields").classList.remove("hidden");
   });
 
   document.getElementById("form-add-field")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!canEditDashboard()) return;
     const label = document.getElementById("new-field-label").value.trim();
     const target = Number(document.getElementById("new-field-target").value);
     const unit = document.getElementById("new-field-unit").value;
@@ -962,6 +1281,10 @@ function bindEvents() {
       ...c,
       metrics: { ...(c.metrics || {}), [key]: 0 }
     }));
+    state.groups = state.groups.map((g) => ({
+      ...g,
+      targets: { ...(g.targets || {}), [key]: target }
+    }));
 
     await persistFullState();
     e.target.reset();
@@ -969,14 +1292,16 @@ function bindEvents() {
   });
 
   document.getElementById("btn-reset-week")?.addEventListener("click", async () => {
-    if (!confirm("Archive ALL weekly data, fields, grades, and notes into Past Weeks, then reset active weekly metrics to 0?")) {
+    if (!canEditDashboard()) return;
+    if (!confirm("Archive ALL weekly data, fields, groups, grades, and notes into Past Weeks, then reset active weekly metrics to 0?")) {
       return;
     }
 
     const { snapshot, resetChatters } = createWeeklySnapshotAndReset(
       state.chatters,
       state.fields,
-      state.weekLabel
+      state.weekLabel,
+      state.groups
     );
 
     state.archives = [snapshot, ...state.archives];
@@ -998,12 +1323,16 @@ function startCloudSubscriptions() {
 
   if (!isCloudEnabled() || !authSession.isAuthorized) return;
 
-  setSyncStatus("Firestore Auth Sync", true);
+  setSyncStatus(
+    authSession.role === "viewer" ? "Read-Only Viewer Sync" : "Admin Verified Sync",
+    true
+  );
 
   unsubscribeCloudListeners.push(
     subscribeCloudConfig((cfg) => {
       if (cfg.fields) state.fields = ensureDefaultFieldsWithResponseTime(cfg.fields);
       if (cfg.weekLabel) state.weekLabel = cfg.weekLabel;
+      if (Array.isArray(cfg.groups)) state.groups = cfg.groups;
       state.chatters = hydrateChattersWithDefaults(state.chatters, state.fields);
       saveLocalState(state);
       renderAll();
@@ -1038,6 +1367,7 @@ async function init() {
       weekLabel: saved.weekLabel || getCurrentWeekLabel(),
       fields: resolvedFields,
       chatters: hydrateChattersWithDefaults(saved.chatters, resolvedFields),
+      groups: Array.isArray(saved.groups) ? saved.groups : [],
       archives: Array.isArray(saved.archives) ? saved.archives : []
     };
   } else {
@@ -1045,6 +1375,7 @@ async function init() {
       weekLabel: getCurrentWeekLabel(),
       fields: resolvedFields,
       chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, resolvedFields),
+      groups: [],
       archives: []
     };
     saveLocalState(state);
@@ -1059,6 +1390,7 @@ async function init() {
       ...state,
       ...incoming,
       fields: nextFields,
+      groups: Array.isArray(incoming.groups) ? incoming.groups : state.groups,
       chatters: hydrateChattersWithDefaults(incoming.chatters || state.chatters, nextFields)
     };
     renderAll();
@@ -1070,7 +1402,7 @@ async function init() {
     if (session.rejectedUid) {
       const errBox = document.getElementById("login-error");
       if (errBox) {
-        errBox.textContent = `Account UID (${session.rejectedUid}) is not authorized. Only the 3 configured UIDs can unlock.`;
+        errBox.textContent = `Account UID (${session.rejectedUid}) is not authorized.`;
         errBox.classList.remove("hidden");
       }
     }
@@ -1078,7 +1410,10 @@ async function init() {
     if (session.mode === "unconfigured") {
       setSyncStatus("Local Mode (Add Firebase Keys)", true);
     } else if (session.isAuthorized) {
-      setSyncStatus("3-UID Verified Sync", true);
+      setSyncStatus(
+        session.role === "viewer" ? "Read-Only Viewer Sync" : "Admin Verified Sync",
+        true
+      );
       startCloudSubscriptions();
     } else {
       unsubscribeCloudListeners.forEach((fn) => fn());
@@ -1086,7 +1421,7 @@ async function init() {
       setSyncStatus("Locked — Sign In Required", false);
     }
 
-    updateTabAndLockVisibility();
+    renderAll();
   });
 }
 

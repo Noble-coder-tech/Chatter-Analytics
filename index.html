@@ -26,14 +26,17 @@
       </div>
 
       <!-- Mode Switcher Tabs -->
-      <nav class="flex items-center bg-[#2C1A12] p-1 rounded-xl border border-[#5D4037]">
-        <button id="tab-manager" class="nav-tab active px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+      <nav class="flex items-center bg-[#2C1A12] p-1 rounded-xl border border-[#5D4037] overflow-x-auto">
+        <button id="tab-manager" class="nav-tab active px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           Manager Dashboard
         </button>
-        <button id="tab-upload" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+        <button id="tab-groups" class="nav-tab px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
+          Groups
+        </button>
+        <button id="tab-upload" class="nav-tab px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           CSV Portal
         </button>
-        <button id="tab-archive" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+        <button id="tab-archive" class="nav-tab px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           Past Weeks
         </button>
       </nav>
@@ -45,12 +48,17 @@
           <span id="sync-status-text" class="text-[#EFEBE9] font-medium">Checking Auth...</span>
         </div>
         <span id="auth-user-badge" class="hidden md:inline-block text-xs bg-[#5D4037] text-[#EFEBE9] px-3 py-1.5 rounded-full font-medium"></span>
-        <button id="btn-auth-action" class="bg-[#EFEBE9] hover:bg-white text-[#3E2723] text-xs font-bold px-3.5 py-1.5 rounded-full transition">
+        <button id="btn-auth-action" class="bg-[#EFEBE9] hover:bg-white text-[#3E2723] text-xs font-bold px-3.5 py-1.5 rounded-full transition shrink-0">
           Sign In
         </button>
       </div>
     </div>
   </header>
+
+  <!-- Read-Only Viewer Banner -->
+  <div id="viewer-readonly-banner" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2 text-center">
+    Read-Only Viewer Mode: You can inspect the Manager Dashboard, Groups, and Past Weeks analytics, but editing, adding, importing, or deleting is disabled.
+  </div>
 
   <!-- Main Content Container -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -61,17 +69,17 @@
     <section id="auth-lock-screen" class="max-w-md mx-auto bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-5 mt-6">
       <div class="border-b border-[#EFEBE9] pb-4">
         <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#EFEBE9] text-[#5D4037]">
-          Restricted Manager Access (3 UIDs)
+          Restricted Access (3 Admins + 1 Read-Only Viewer)
         </span>
         <h2 class="text-xl font-bold text-[#3E2723] mt-2">Sign In to Unlock</h2>
         <p class="text-xs sm:text-sm text-[#6D4C41] mt-1">
-          Only the 3 authorized Firebase UIDs with valid credentials can view or manage the dashboard and weekly archives.
+          Sign in with one of the 3 full-access Manager UIDs or the 1 Read-Only Viewer UID.
         </p>
       </div>
 
       <form id="form-manager-login" class="space-y-4">
         <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-[#5D4037] mb-1">Manager Email</label>
+          <label class="block text-xs font-bold uppercase tracking-wider text-[#5D4037] mb-1">Email</label>
           <input type="email" id="login-email" required placeholder="manager@agency.com" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm text-[#3E2723] focus:outline-none focus:border-[#3E2723]" />
         </div>
         <div>
@@ -102,17 +110,17 @@
             <p id="stat-team-avg" class="text-xl sm:text-2xl font-extrabold text-[#3E2723] mt-0.5">0%</p>
           </div>
           <div>
-            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Green Tier (71+)</p>
+            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Green Tier (70+)</p>
             <p id="stat-green-count" class="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-0.5">0</p>
           </div>
           <div>
-            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Red Alert (0–40)</p>
+            <p class="text-xs uppercase tracking-wider text-[#8D6E63] font-semibold">Red Alert (0–39)</p>
             <p id="stat-red-count" class="text-xl sm:text-2xl font-extrabold text-red-600 mt-0.5">0</p>
           </div>
         </div>
 
-        <!-- Primary Manager Controls -->
-        <div class="flex flex-wrap items-center gap-2">
+        <!-- Primary Manager Controls (Hidden for Read-Only Viewer) -->
+        <div id="manager-admin-controls" class="flex flex-wrap items-center gap-2">
           <button id="btn-open-add-chatter" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition shadow-sm">
             + Add Chatter
           </button>
@@ -138,28 +146,47 @@
       <!-- Filter & Glow Legend Bar -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
-          <span class="px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200">0–40%: Red Warning Glow</span>
-          <span class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">41–70%: Yellow Warning Glow</span>
-          <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">71–100%: Green Glow</span>
+          <span class="px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200">0–39%: Red Warning Glow</span>
+          <span class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">40–69%: Yellow Warning Glow</span>
+          <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">70–100%: Green Glow</span>
         </div>
 
         <div class="flex items-center gap-2">
           <input type="text" id="search-chatter" placeholder="Search chatter name..." class="bg-white border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#3E2723] focus:outline-none focus:border-[#5D4037]" />
           <select id="filter-glow" class="bg-white border border-[#D7CCC8] rounded-xl px-3 py-2 text-xs sm:text-sm text-[#3E2723] focus:outline-none focus:border-[#5D4037]">
             <option value="all">All Tiers</option>
-            <option value="red">Red Glow (0–40%)</option>
-            <option value="yellow">Yellow Glow (41–70%)</option>
-            <option value="green">Green Glow (71–100%)</option>
+            <option value="red">Red Glow (0–39%)</option>
+            <option value="yellow">Yellow Glow (40–69%)</option>
+            <option value="green">Green Glow (70–100%)</option>
           </select>
         </div>
       </div>
 
-      <!-- Chatter Cards Grid -->
+      <!-- Chatter Cards Grid (All Chatters Always Show Here Normally) -->
       <div id="chatter-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 2: WHOLE-TEAM CSV UPLOAD PORTAL                      -->
+    <!-- VIEW 2: CHATTER GROUPS & GROUP TARGETS                    -->
+    <!-- ========================================================= -->
+    <section id="view-groups" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-[#3E2723]">Chatter Groups & Multi-Group Target Averaging</h2>
+          <p class="text-xs text-[#6D4C41] mt-0.5">
+            Group chatters together, rename groups, and customize per-group targets. Chatters still appear normally on the Manager Dashboard, and if a chatter is in multiple groups, their target for each metric is the average across all their groups.
+          </p>
+        </div>
+        <button id="btn-open-create-group" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl transition shrink-0">
+          + Create Group
+        </button>
+      </div>
+
+      <div id="groups-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 3: WHOLE-TEAM CSV UPLOAD PORTAL                      -->
     <!-- ========================================================= -->
     <section id="view-upload" class="hidden max-w-3xl mx-auto space-y-6">
       <div class="bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-6">
@@ -167,7 +194,7 @@
           <div>
             <h2 class="text-xl font-bold text-[#3E2723]">Whole-Team CSV Upload Portal</h2>
             <p class="text-xs sm:text-sm text-[#6D4C41] mt-1">
-              Add all chatters on the Manager Dashboard first, then import one team CSV file to update every chatter at once.
+              Add all chatters on the Manager Dashboard first, then import your team CSV file to update every chatter at once.
             </p>
           </div>
           <button id="btn-portal-download-team-template" class="bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] text-xs font-semibold px-3.5 py-2 rounded-xl border border-[#D7CCC8] transition shrink-0">
@@ -175,10 +202,14 @@
           </button>
         </div>
 
-        <div>
+        <div id="portal-readonly-notice" class="hidden rounded-xl p-4 text-xs sm:text-sm font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+          Read-Only Viewer accounts cannot upload or modify team CSV metrics.
+        </div>
+
+        <div id="portal-upload-controls">
           <label for="portal-team-csv-input" class="flex flex-col items-center justify-center border-2 border-dashed border-[#BCAAA4] hover:border-[#3E2723] bg-[#FAF7F5] rounded-2xl p-7 cursor-pointer transition text-center">
             <span class="text-sm font-semibold text-[#3E2723]">Click to select your Team .CSV file</span>
-            <span class="text-xs text-[#8D6E63] mt-1">One row per chatter (`chatter_name`) with columns for every tracked field</span>
+            <span class="text-xs text-[#8D6E63] mt-1">Supports agency exports (`Member`) or template CSVs (`chatter_name`)</span>
             <input type="file" id="portal-team-csv-input" accept=".csv" class="hidden" />
           </label>
         </div>
@@ -199,13 +230,13 @@
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 3: PAST PERFORMANCES ARCHIVE VAULT                   -->
+    <!-- VIEW 4: PAST PERFORMANCES ARCHIVE VAULT                   -->
     <!-- ========================================================= -->
     <section id="view-archive" class="hidden space-y-6">
       <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 class="text-lg font-bold text-[#3E2723]">Past Weeks — Full Historical Review</h2>
-          <p class="text-xs text-[#6D4C41]">Every weekly reset preserves full chatter metrics, field marks, glow tiers, benchmarks, and notes.</p>
+          <p class="text-xs text-[#6D4C41]">Every weekly reset preserves full chatter metrics, field marks, glow tiers, effective targets, and notes.</p>
         </div>
         <select id="archive-week-filter" class="bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#3E2723]">
           <option value="all">All Archived Weeks</option>
@@ -229,7 +260,7 @@
       <form id="form-add-chatter" class="space-y-4">
         <div>
           <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Chatter Name</label>
-          <input type="text" id="new-chatter-name" required placeholder="e.g. Sophia R." class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
+          <input type="text" id="new-chatter-name" required placeholder="e.g. RODDY CROWN" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
         </div>
         <div>
           <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Assigned Shift / Account</label>
@@ -255,7 +286,7 @@
       <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
         <div>
           <h3 id="detail-chatter-name" class="font-bold text-xl text-[#3E2723]">Chatter Details</h3>
-          <p id="detail-chatter-meta" class="text-xs text-[#8D6E63]">Shift & Last Sync Info</p>
+          <p id="detail-chatter-meta" class="text-xs text-[#8D6E63]">Shift & Group Info</p>
         </div>
         <button data-close-modal="modal-chatter-detail" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
       </div>
@@ -266,7 +297,7 @@
           <span id="detail-live-score" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EFEBE9] text-[#3E2723]">0%</span>
         </div>
         <div id="detail-metrics-inputs" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
-        <div class="flex justify-end pt-1">
+        <div id="detail-save-metrics-row" class="flex justify-end pt-1">
           <button type="submit" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold px-4 py-2 rounded-xl transition">
             Update Metrics & Recalculate
           </button>
@@ -275,7 +306,7 @@
 
       <div class="border-t border-[#EFEBE9] pt-5 space-y-3">
         <h4 class="text-xs font-bold uppercase tracking-wider text-[#5D4037]">Manager Coaching Notes (Saved to Chatter)</h4>
-        <div class="flex gap-2">
+        <div id="detail-add-note-row" class="flex gap-2">
           <input type="text" id="new-note-input" placeholder="Write a performance note, warning, or praise..." class="flex-1 bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs sm:text-sm" />
           <button type="button" id="btn-add-note" class="bg-[#5D4037] hover:bg-[#3E2723] text-white text-xs font-bold px-4 py-2 rounded-xl shrink-0">
             Save Note
@@ -287,14 +318,14 @@
   </div>
 
   <!-- ========================================================= -->
-  <!-- MODAL 3: MANAGE FIELDS & WEEKLY BENCHMARKS                -->
+  <!-- MODAL 3: MANAGE DEFAULT FIELDS & WEEKLY BENCHMARKS        -->
   <!-- ========================================================= -->
   <div id="modal-fields" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 border border-[#D7CCC8] shadow-xl space-y-5">
       <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
         <div>
-          <h3 class="font-bold text-lg text-[#3E2723]">Tracked Fields & 100% Benchmarks</h3>
-          <p class="text-xs text-[#6D4C41]">Add new fields (including seconds or minutes), delete fields, or adjust targets.</p>
+          <h3 class="font-bold text-lg text-[#3E2723]">Default Tracked Fields & Global Benchmarks</h3>
+          <p class="text-xs text-[#6D4C41]">Used for ungrouped chatters and as the starting template when creating a new group.</p>
         </div>
         <button data-close-modal="modal-fields" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
       </div>
@@ -333,6 +364,46 @@
       </form>
 
       <div id="fields-manager-list" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 4: CREATE / EDIT CHATTER GROUP & GROUP TARGETS      -->
+  <!-- ========================================================= -->
+  <div id="modal-group-editor" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 border border-[#D7CCC8] shadow-xl space-y-5">
+      <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+        <div>
+          <h3 id="group-modal-title" class="font-bold text-lg text-[#3E2723]">Create Chatter Group</h3>
+          <p class="text-xs text-[#6D4C41]">Select chatters (they can belong to multiple groups) and set custom targets for this group.</p>
+        </div>
+        <button data-close-modal="modal-group-editor" class="text-[#8D6E63] hover:text-[#3E2723] font-bold text-xl">&times;</button>
+      </div>
+
+      <form id="form-group-editor" class="space-y-5">
+        <div>
+          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Group Name</label>
+          <input type="text" id="group-name-input" required placeholder="e.g. VIP Night Shift Squad" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#3E2723]" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-2">Select Chatters in This Group</label>
+          <div id="group-members-checklist" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-48 overflow-y-auto bg-[#FAF7F5] p-3 rounded-xl border border-[#E6DCD5]"></div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="block text-xs font-bold uppercase text-[#5D4037]">Group-Specific Field Targets (100% Benchmarks)</label>
+            <span class="text-[11px] text-[#8D6E63]">Averaged automatically if a chatter is in multiple groups</span>
+          </div>
+          <div id="group-targets-inputs" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-[#EFEBE9]">
+          <button type="button" data-close-modal="modal-group-editor" class="px-4 py-2 rounded-xl text-xs font-semibold text-[#6D4C41] bg-[#EFEBE9]">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-[#3E2723] hover:bg-[#5D4037]">Save Group</button>
+        </div>
+      </form>
     </div>
   </div>
 

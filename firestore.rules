@@ -1,29 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    function isAuthorizedManager() {
+    function isAdminManager() {
       return request.auth != null && request.auth.uid in [
-        "VzjkQE84Exa3i7KuH33mnNJz4kf1",
+         "VzjkQE84Exa3i7KuH33mnNJz4kf1",
         "dkiWgHohSqhQysCPbQaNBbenJgn1",
         "rdyCO6x6UsMuUXIYxNnTpla9TVh1"
       ];
     }
 
-    match /agency_config/{docId} {
-      allow read: if isAuthorizedManager();
-      allow write: if isAuthorizedManager();
+    function isReadOnlyViewer() {
+      return request.auth != null && request.auth.uid in [
+        "wCmaQVH5m1SSIDJdrSamdVaRzlP2"
+      ];
     }
 
     match /chatters/{chatterId} {
-      allow read: if isAuthorizedManager();
-      allow create, update, delete: if isAuthorizedManager();
+      allow read: if isAdminManager() || isReadOnlyViewer();
+      allow write: if isAdminManager();
     }
 
-    match /weekly_archives/{archiveId} {
-      allow read: if isAuthorizedManager();
-      allow create: if isAuthorizedManager();
-      allow update, delete: if false;
+    match /settings/{docId} {
+      allow read: if isAdminManager() || isReadOnlyViewer();
+      allow write: if isAdminManager();
+    }
+
+    match /archives/{weekId} {
+      allow read: if isAdminManager() || isReadOnlyViewer();
+      allow write: if isAdminManager();
     }
   }
 }

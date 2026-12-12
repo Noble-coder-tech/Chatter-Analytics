@@ -1,5 +1,5 @@
 // ==========================================================================
-// Chatter Grading Engine — Units ($, %, sec, min, Count) + Lower-Is-Better
+// Chatter Grading Engine — 0-39 Red / 40-69 Yellow / 70-100 Green + Multi-Group Target Averaging
 // ==========================================================================
 
 export const DEFAULT_FIELDS = [
@@ -11,7 +11,8 @@ export const DEFAULT_FIELDS = [
   { key: "ppv_open_rate", label: "PPV OPEN RATE", target: 35, unit: "%", lowerIsBetter: false },
   { key: "total_messages_sent", label: "TOTAL MESSAGES SENT", target: 1500, unit: "", lowerIsBetter: false },
   { key: "total_chats", label: "TOTAL CHATS", target: 170, unit: "", lowerIsBetter: false },
-  { key: "words", label: "WORDS", target: 15000, unit: "", lowerIsBetter: false }
+  { key: "words", label: "WORDS", target: 15000, unit: "", lowerIsBetter: false },
+  { key: "avg_response_time", label: "Avg. Response Time", target: 120, unit: "sec", lowerIsBetter: true }
 ];
 
 export const DEFAULT_CHATTERS = [
@@ -29,7 +30,8 @@ export const DEFAULT_CHATTERS = [
       ppv_open_rate: 31,
       total_messages_sent: 1320,
       total_chats: 150,
-      words: 12800
+      words: 12800,
+      avg_response_time: 42
     },
     notes: [
       {
@@ -54,7 +56,8 @@ export const DEFAULT_CHATTERS = [
       ppv_open_rate: 19,
       total_messages_sent: 890,
       total_chats: 130,
-      words: 7100
+      words: 7100,
+      avg_response_time: 78
     },
     notes: [
       {
@@ -79,7 +82,8 @@ export const DEFAULT_CHATTERS = [
       ppv_open_rate: 11,
       total_messages_sent: 410,
       total_chats: 120,
-      words: 2900
+      words: 2900,
+      avg_response_time: 135
     },
     notes: [
       {
@@ -102,32 +106,82 @@ export function slugifyFieldKey(label) {
   );
 }
 
-/**
- * Evaluates a single field's 0-100% mark.
- * If lowerIsBetter is true (such as Average Response Time in sec/min):
- *   - actual <= target -> 100%
- *   - actual = 2 * target -> 50%
- *   - actual >= target * 2.5 -> 0%
- */
 function computeFieldMark(safeRaw, target, lowerIsBetter) {
   if (!lowerIsBetter) {
     return Math.min(100, Math.max(0, Number(((safeRaw / target) * 100).toFixed(2))));
   }
 
+  if (safeRaw <= 0) return 0;
   if (safeRaw <= target) return 100;
   const ratio = safeRaw / target;
   const inverseScore = Math.max(0, (1 - (ratio - 1) / 1.5) * 100);
   return Math.min(100, Math.max(0, Number(inverseScore.toFixed(2))));
 }
 
-export function evaluateChatter(chatter, fields) {
+function resolveEffectiveMetrics(rawMetrics) {
+  const m = { ...(rawMetrics || {}) };
+  const rev = Number(m.total_revenue || 0);
+  const chats = Number(m.total_chats || 0);
+  const apc = Number(m.apc || 0);
+
+  if ((!m.avg_rev_per_chat || Number(m.avg_rev_per_chat) === 0) && rev > 0 && chats > 0) {
+    m.avg_rev_per_chat = Number((rev / chats).toFixed(2));
+  }
+
+  if ((!m.arppu || Number(m.arppu) === 0) && rev > 0 && apc > 0) {
+    m.arppu = Number((rev / apc).toFixed(2));
+  }
+
+  return m;
+}
+
+/**
+ * Returns the groups a chatter belongs to and computes the average target
+ * for each metric across all those groups (or uses global default if ungrouped).
+ */
+export function resolveChatterEffectiveTargets(chatterId, fields, groups = []) {
+  const matchingGroups = (Array.isArray(groups) ? groups : []).filter(
+    (g) => Array.isArray(g.memberIds) && g.memberIds.includes(chatterId)
+  );
+
+  const effectiveTargets = {};
+
+  for (const field of fields) {
+    const fallbackTarget = Number(field.target) > 0 ? Number(field.target) : 1;
+
+    if (matchingGroups.length === 0) {
+      effectiveTargets[field.key] = fallbackTarget;
+      continue;
+    }
+
+    const groupTargets = matchingGroups.map((g) => {
+      const val = Number(g.targets?.[field.key]);
+      return Number.isFinite(val) && val > 0 ? val : fallbackTarget;
+    });
+
+    const sum = groupTargets.reduce((acc, v) => acc + v, 0);
+    effectiveTargets[field.key] = Number((sum / groupTargets.length).toFixed(2));
+  }
+
+  return {
+    matchingGroups,
+    effectiveTargets
+  };
+}
+
+export function evaluateChatter(chatter, fields, groups = []) {
   const activeFields = Array.isArray(fields) && fields.length > 0 ? fields : DEFAULT_FIELDS;
-  const metrics = chatter.metrics || {};
+  const metrics = resolveEffectiveMetrics(chatter.metrics);
+  const { matchingGroups, effectiveTargets } = resolveChatterEffectiveTargets(
+    chatter.id,
+    activeFields,
+    groups
+  );
 
   const fieldBreakdown = activeFields.map((field) => {
     const rawValue = Number(metrics[field.key] ?? 0);
     const safeRaw = Number.isFinite(rawValue) && rawValue >= 0 ? rawValue : 0;
-    const target = Number(field.target) > 0 ? Number(field.target) : 1;
+    const target = effectiveTargets[field.key] || (Number(field.target) > 0 ? Number(field.target) : 1);
     const isTimeMetric =
       field.unit === "sec" ||
       field.unit === "min" ||
@@ -154,22 +208,24 @@ export function evaluateChatter(chatter, fields) {
       ? Number((totalMarks / fieldBreakdown.length).toFixed(2))
       : 0;
 
+  // Updated Grading Thresholds: 0-39 Red, 40-69 Yellow, 70-100 Green
   let glow = "red";
-  let tierLabel = "Red Warning (0–40%)";
+  let tierLabel = "Red Warning (0–39%)";
 
-  if (averageScore >= 71) {
+  if (averageScore >= 70) {
     glow = "green";
-    tierLabel = "Green Tier (71–100%)";
-  } else if (averageScore >= 41) {
+    tierLabel = "Green Tier (70–100%)";
+  } else if (averageScore >= 40) {
     glow = "yellow";
-    tierLabel = "Yellow Warning (41–70%)";
+    tierLabel = "Yellow Warning (40–69%)";
   }
 
   return {
     fieldBreakdown,
     averageScore,
     glow,
-    tierLabel
+    tierLabel,
+    matchingGroups
   };
 }
 
