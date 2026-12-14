@@ -37,6 +37,9 @@
         <button id="tab-groups" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           Groups
         </button>
+        <button id="tab-reports" class="nav-tab hidden px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
+          Shift Reports
+        </button>
         <button id="tab-upload" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition shrink-0">
           CSV Portal
         </button>
@@ -61,7 +64,7 @@
 
   <!-- Read-Only Viewer Banner -->
   <div id="viewer-readonly-banner" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2 text-center">
-    Read-Only Viewer Mode: You can inspect the Manager Dashboard, Side-by-Side Comparison, Groups, and Past Weeks analytics, while editing or deleting is disabled.
+    Read-Only Viewer Mode: You can inspect the Manager Dashboard, Side-by-Side Comparison, Groups, and Past Weeks analytics, while editing, deleting, and Shift Commission Reports are restricted to Admin Managers.
   </div>
 
   <!-- Main Content Container -->
@@ -242,7 +245,104 @@
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 4: WHOLE-TEAM CSV UPLOAD PORTAL                      -->
+    <!-- VIEW 4: ADMIN-ONLY SHIFT METRICS & COMMISSION GENERATOR   -->
+    <!-- ========================================================= -->
+    <section id="view-reports" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#EFEBE9] pb-4">
+          <div>
+            <span class="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#3E2723] text-white">
+              Admin Managers Only
+            </span>
+            <h2 class="text-lg font-bold text-[#3E2723] mt-1.5">Shift Metrics & Commission Report Generator</h2>
+            <p class="text-xs text-[#6D4C41] mt-0.5">
+              Set each chatter's weekly commission percentage, optional automatic bonus %, and shift assignment (Morning, Evening, Night) to generate ready-to-copy agency payout reports.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-[#8D6E63] mb-0.5">Agency Header</label>
+              <input type="text" id="report-agency-title" value="YESP AGENCY" class="bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3 py-1.5 text-xs font-bold text-[#3E2723]" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-[#8D6E63] mb-0.5">Report Date Range</label>
+              <input type="text" id="report-date-range" placeholder="DECEMBER 7 - DECEMBER 13" class="bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3 py-1.5 text-xs font-bold text-[#3E2723]" />
+            </div>
+            <button id="btn-save-commission-rates" class="self-end bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold px-4 py-2 rounded-xl transition shadow-sm">
+              Save Rates & Shifts
+            </button>
+          </div>
+        </div>
+
+        <!-- Per-Chatter Commission %, Optional Auto Bonus & Shift Assignment Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-[#FAF7F5] border-b border-[#E6DCD5] text-[#5D4037] uppercase text-[11px]">
+              <tr>
+                <th class="p-3">Chatter</th>
+                <th class="p-3">Shift Bucket</th>
+                <th class="p-3">Net Sales</th>
+                <th class="p-3">Comm %</th>
+                <th class="p-3">Base Pay ($)</th>
+                <th class="p-3">Auto Bonus (Opt.)</th>
+                <th class="p-3">Total Pay ($)</th>
+                <th class="p-3">Mgr Override %</th>
+                <th class="p-3">Mgr Comm ($)</th>
+              </tr>
+            </thead>
+            <tbody id="commission-config-tbody" class="divide-y divide-[#EFEBE9]"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Generated Shift Messages (Morning, Evening, Night) -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Morning Shift Report -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+            <div>
+              <h3 class="font-bold text-base text-[#3E2723]">Morning Shift Report</h3>
+              <p id="report-count-morning" class="text-[11px] text-[#8D6E63]">0 chatters</p>
+            </div>
+            <button data-copy-shift="morning" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold px-3.5 py-2 rounded-xl transition">
+              Copy Report
+            </button>
+          </div>
+          <textarea id="report-output-morning" readonly rows="18" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl p-3 text-xs font-mono text-[#2C1A12] focus:outline-none"></textarea>
+        </div>
+
+        <!-- Evening Shift Report -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+            <div>
+              <h3 class="font-bold text-base text-[#3E2723]">Evening Shift Report</h3>
+              <p id="report-count-evening" class="text-[11px] text-[#8D6E63]">0 chatters</p>
+            </div>
+            <button data-copy-shift="evening" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold px-3.5 py-2 rounded-xl transition">
+              Copy Report
+            </button>
+          </div>
+          <textarea id="report-output-evening" readonly rows="18" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl p-3 text-xs font-mono text-[#2C1A12] focus:outline-none"></textarea>
+        </div>
+
+        <!-- Night Shift Report -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between border-b border-[#EFEBE9] pb-3">
+            <div>
+              <h3 class="font-bold text-base text-[#3E2723]">Night Shift Report</h3>
+              <p id="report-count-night" class="text-[11px] text-[#8D6E63]">0 chatters</p>
+            </div>
+            <button data-copy-shift="night" class="bg-[#3E2723] hover:bg-[#5D4037] text-white text-xs font-bold px-3.5 py-2 rounded-xl transition">
+              Copy Report
+            </button>
+          </div>
+          <textarea id="report-output-night" readonly rows="18" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl p-3 text-xs font-mono text-[#2C1A12] focus:outline-none"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 5: WHOLE-TEAM CSV UPLOAD PORTAL                      -->
     <!-- ========================================================= -->
     <section id="view-upload" class="hidden max-w-3xl mx-auto space-y-6">
       <div class="bg-white rounded-2xl p-6 sm:p-8 border border-[#E6DCD5] shadow-sm space-y-6">
@@ -286,7 +386,7 @@
     </section>
 
     <!-- ========================================================= -->
-    <!-- VIEW 5: PAST PERFORMANCES ARCHIVE VAULT                   -->
+    <!-- VIEW 6: PAST PERFORMANCES ARCHIVE VAULT                   -->
     <!-- ========================================================= -->
     <section id="view-archive" class="hidden space-y-6">
       <div class="bg-white rounded-2xl p-5 border border-[#E6DCD5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -316,15 +416,26 @@
       <form id="form-add-chatter" class="space-y-4">
         <div>
           <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Chatter Name</label>
-          <input type="text" id="new-chatter-name" required placeholder="e.g. RODDY CROWN" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
+          <input type="text" id="new-chatter-name" required placeholder="e.g. Victor Roddy" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
         </div>
         <div>
-          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Assigned Shift / Account</label>
-          <input type="text" id="new-chatter-shift" placeholder="e.g. Night Shift • VIP Page" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
+          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Shift Assignment (Morning, Evening, or Night)</label>
+          <select id="new-chatter-shift-preset" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#3E2723] mb-2">
+            <option value="Morning Shift">Morning Shift</option>
+            <option value="Evening Shift">Evening Shift</option>
+            <option value="Night Shift" selected>Night Shift</option>
+          </select>
+          <input type="text" id="new-chatter-shift" placeholder="Optional page/account note (e.g. Night Shift • VIP Page)" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-xs" />
         </div>
-        <div>
-          <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Reference PIN (Optional)</label>
-          <input type="text" id="new-chatter-pin" maxlength="6" placeholder="e.g. 2489" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2.5 text-sm" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Commission %</label>
+            <input type="number" step="any" min="0" max="100" id="new-chatter-comm-rate" value="10" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-sm font-semibold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-[#5D4037] mb-1">Reference PIN</label>
+            <input type="text" id="new-chatter-pin" maxlength="6" placeholder="e.g. 2489" class="w-full bg-[#FAF7F5] border border-[#D7CCC8] rounded-xl px-3.5 py-2 text-sm" />
+          </div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" data-close-modal="modal-add-chatter" class="px-4 py-2 rounded-xl text-xs font-semibold text-[#6D4C41] bg-[#EFEBE9]">Cancel</button>
@@ -352,8 +463,18 @@
 
       <form id="form-edit-metrics" class="space-y-3">
         <div class="flex items-center justify-between">
-          <h4 class="text-xs font-bold uppercase tracking-wider text-[#5D4037]">Weekly Tracked Metrics (Manual Override)</h4>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-[#5D4037]">Weekly Tracked Metrics & Shift</h4>
           <span id="detail-live-score" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EFEBE9] text-[#3E2723]">0%</span>
+        </div>
+        <div id="detail-shift-edit-row" class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#FAF7F5] p-3 rounded-xl border border-[#E6DCD5]">
+          <div>
+            <label class="block text-[11px] font-bold text-[#5D4037] mb-1">Shift Assignment</label>
+            <input type="text" id="detail-shift-input" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#3E2723]" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-[#5D4037] mb-1">Weekly Commission Rate (%)</label>
+            <input type="number" step="any" min="0" max="100" id="detail-comm-rate-input" class="w-full bg-white border border-[#D7CCC8] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#3E2723]" />
+          </div>
         </div>
         <div id="detail-metrics-inputs" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
         <div id="detail-save-metrics-row" class="flex justify-end pt-1">

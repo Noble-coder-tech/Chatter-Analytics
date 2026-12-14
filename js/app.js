@@ -1,7 +1,8 @@
 // ==========================================================================
 // Main Application Controller — ChatterPulse
 // (4-Tier Grading 0-39/40-69/70-84/85-100 + Custom Tier Labels/Colors
-//  + Side-by-Side Comparison + PNG Snapshot Export + Streak & Trend Tracking)
+//  + Side-by-Side Comparison + PNG Export + Streak & Trend Tracking
+//  + Admin-Only Shift Commission, Optional Auto Bonus & Metrics Generator)
 // ==========================================================================
 
 import {
@@ -94,6 +95,12 @@ function hydrateChattersWithDefaults(rawChatters, activeFields) {
 
     return {
       ...c,
+      commissionRate: Number.isFinite(Number(c.commissionRate)) ? Number(c.commissionRate) : 10,
+      bonusRate: Number.isFinite(Number(c.bonusRate)) ? Number(c.bonusRate) : 0,
+      bonusThreshold: Number.isFinite(Number(c.bonusThreshold)) ? Number(c.bonusThreshold) : 0,
+      managerOverrideRate: Number.isFinite(Number(c.managerOverrideRate))
+        ? Number(c.managerOverrideRate)
+        : 0,
       metrics: mergedMetrics,
       notes: Array.isArray(c.notes) ? c.notes : []
     };
@@ -116,10 +123,75 @@ function findMatchingChatter(chatters, entry) {
   });
 }
 
+function detectShiftBucket(chatter) {
+  if (chatter.shiftBucket && ["morning", "evening", "night"].includes(chatter.shiftBucket)) {
+    return chatter.shiftBucket;
+  }
+  const s = String(chatter.shift || "").toLowerCase();
+  if (s.includes("morning")) return "morning";
+  if (s.includes("evening")) return "evening";
+  if (s.includes("night")) return "night";
+  return "night";
+}
+
+function formatDateRangeUppercase(weekLabel) {
+  const clean = String(weekLabel || "").replace(/,\s*\d{4}/g, "").toUpperCase();
+  return clean || "CURRENT WEEK";
+}
+
+function computeChatterPayBreakdown(chatter) {
+  const m = chatter.metrics || {};
+  const netSales = Number(m.total_revenue || 0);
+  const totalChats = Number(m.total_chats || 0);
+  const revPerChat =
+    Number(m.avg_rev_per_chat || 0) > 0
+      ? Number(m.avg_rev_per_chat)
+      : totalChats > 0
+      ? netSales / totalChats
+      : 0;
+  const ppvOpenRate = Number(m.ppv_open_rate || 0);
+
+  const commRate = Number.isFinite(Number(chatter.commissionRate))
+    ? Number(chatter.commissionRate)
+    : 10;
+  const bonusRate = Number.isFinite(Number(chatter.bonusRate)) ? Number(chatter.bonusRate) : 0;
+  const bonusThreshold = Number.isFinite(Number(chatter.bonusThreshold))
+    ? Number(chatter.bonusThreshold)
+    : 0;
+  const overrideRate = Number.isFinite(Number(chatter.managerOverrideRate))
+    ? Number(chatter.managerOverrideRate)
+    : 0;
+
+  const basePay = (netSales * commRate) / 100;
+  const meetsThreshold = netSales >= bonusThreshold;
+  const autoBonus = bonusRate > 0 && meetsThreshold ? (netSales * bonusRate) / 100 : 0;
+  const totalChatterPay = basePay + autoBonus;
+
+  const mgrPay = overrideRate > 0 ? (netSales * overrideRate) / 100 : basePay;
+
+  return {
+    netSales,
+    totalChats,
+    revPerChat,
+    ppvOpenRate,
+    commRate,
+    bonusRate,
+    bonusThreshold,
+    meetsThreshold,
+    basePay,
+    autoBonus,
+    totalChatterPay,
+    overrideRate,
+    mgrPay
+  };
+}
+
 const initialFields = ensureDefaultFieldsWithResponseTime(DEFAULT_FIELDS);
 
 let state = {
   weekLabel: getCurrentWeekLabel(),
+  agencyTitle: "YESP AGENCY",
+  reportDateRange: "",
   fields: initialFields,
   chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, initialFields),
   groups: [],
@@ -194,8 +266,10 @@ function updateTabAndLockVisibility() {
   const viewManager = document.getElementById("view-manager");
   const viewCompare = document.getElementById("view-compare");
   const viewGroups = document.getElementById("view-groups");
+  const viewReports = document.getElementById("view-reports");
   const viewUpload = document.getElementById("view-upload");
   const viewArchive = document.getElementById("view-archive");
+  const tabReports = document.getElementById("tab-reports");
   const badgeEl = document.getElementById("auth-user-badge");
   const authBtn = document.getElementById("btn-auth-action");
   const viewerBanner = document.getElementById("viewer-readonly-banner");
@@ -207,12 +281,18 @@ function updateTabAndLockVisibility() {
   const editable = canEditDashboard();
   const viewable = canViewDashboard();
 
+  tabReports?.classList.toggle("hidden", !editable);
+  if (!editable && currentTab === "tab-reports") {
+    currentTab = "tab-manager";
+  }
+
   document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
   document.getElementById(currentTab)?.classList.add("active");
 
   viewManager.classList.add("hidden");
   viewCompare.classList.add("hidden");
   viewGroups.classList.add("hidden");
+  viewReports?.classList.add("hidden");
   viewUpload.classList.add("hidden");
   viewArchive.classList.add("hidden");
   lockScreen.classList.add("hidden");
@@ -256,6 +336,8 @@ function updateTabAndLockVisibility() {
     viewCompare.classList.remove("hidden");
   } else if (currentTab === "tab-groups") {
     viewGroups.classList.remove("hidden");
+  } else if (currentTab === "tab-reports" && editable) {
+    viewReports?.classList.remove("hidden");
   } else if (currentTab === "tab-archive") {
     viewArchive.classList.remove("hidden");
   }
@@ -267,6 +349,8 @@ async function persistFullState() {
   if (isCloudEnabled() && authSession.isAuthorized) {
     await cloudSaveConfig({
       weekLabel: state.weekLabel,
+      agencyTitle: state.agencyTitle,
+      reportDateRange: state.reportDateRange,
       fields: state.fields,
       groups: state.groups,
       tierConfig: state.tierConfig
@@ -283,6 +367,8 @@ async function persistConfigOnly() {
   if (isCloudEnabled() && authSession.isAuthorized) {
     await cloudSaveConfig({
       weekLabel: state.weekLabel,
+      agencyTitle: state.agencyTitle,
+      reportDateRange: state.reportDateRange,
       fields: state.fields,
       groups: state.groups,
       tierConfig: state.tierConfig
@@ -317,6 +403,8 @@ async function removeChatter(chatterId) {
     await cloudDeleteChatter(chatterId);
     await cloudSaveConfig({
       weekLabel: state.weekLabel,
+      agencyTitle: state.agencyTitle,
+      reportDateRange: state.reportDateRange,
       fields: state.fields,
       groups: state.groups,
       tierConfig: state.tierConfig
@@ -379,6 +467,7 @@ function renderAll() {
   renderChatterGrid();
   renderCompareView();
   renderGroupsView();
+  renderShiftReportsView();
   renderFieldsManager();
   renderArchiveView();
   updateTabAndLockVisibility();
@@ -638,6 +727,245 @@ function renderChatterGrid() {
 }
 
 // ==========================================================================
+// Admin-Only Shift Metrics, Optional Auto Bonus & Commission Report Generator
+// ==========================================================================
+
+function formatExactCommissionNumber(num) {
+  const rounded = Math.round((Number(num) || 0) * 10000) / 10000;
+  const str = rounded.toFixed(4).replace(/\.?0+$/, "");
+  if (str.includes(".")) {
+    const parts = str.split(".");
+    if (parts[1].length < 2) return `${parts[0]}.${parts[1].padEnd(2, "0")}`;
+  }
+  return str;
+}
+
+function buildShiftReportText(shiftKey, shiftChatters) {
+  const agency = (
+    document.getElementById("report-agency-title")?.value ||
+    state.agencyTitle ||
+    "YESP AGENCY"
+  )
+    .trim()
+    .toUpperCase();
+
+  const dateRange = (
+    document.getElementById("report-date-range")?.value ||
+    state.reportDateRange ||
+    formatDateRangeUppercase(state.weekLabel)
+  )
+    .trim()
+    .toUpperCase();
+
+  const shiftLabel = shiftKey.toUpperCase();
+
+  if (shiftChatters.length === 0) {
+    return `${agency}\n\nMETRICS REPORT (${shiftLabel} SHIFT)\n${dateRange}\n\n(No chatters assigned to ${shiftLabel} SHIFT yet.)`;
+  }
+
+  const chatterBlocks = [];
+  const managerLines = [];
+  let managerTotal = 0;
+
+  shiftChatters.forEach((chatter) => {
+    const pay = computeChatterPayBreakdown(chatter);
+    const baseFormatted = formatExactCommissionNumber(pay.basePay);
+    const bonusFormatted = formatExactCommissionNumber(pay.autoBonus);
+
+    const baseDisplayLine =
+      pay.commRate === 10
+        ? `Commission: = $${baseFormatted}`
+        : `Commission @${pay.commRate}% = $${baseFormatted}`;
+
+    const blockLines = [
+      `Chatter: ${chatter.name}`,
+      `Net sales: $${pay.netSales.toFixed(2)}`,
+      `Rev/Chat: $${pay.revPerChat.toFixed(2)}`,
+      `PPV Open Rate: ${Math.round(pay.ppvOpenRate)}%`,
+      `Total conversation: ${Math.round(pay.totalChats)}`,
+      baseDisplayLine
+    ];
+
+    if (pay.autoBonus > 0) {
+      blockLines.push(`Bonus @${pay.bonusRate}% (Auto) = $${bonusFormatted}`);
+    }
+
+    chatterBlocks.push(blockLines.join("\n"));
+
+    const cleanName = cleanMemberName(chatter.name);
+    if (pay.overrideRate > 0) {
+      managerTotal += pay.mgrPay;
+      managerLines.push(`${pay.overrideRate}% of ${cleanName}: ${formatExactCommissionNumber(pay.mgrPay)}`);
+    } else {
+      managerTotal += pay.basePay;
+      managerLines.push(`${cleanName}: ${baseFormatted}`);
+    }
+  });
+
+  const formattedManagerList = managerLines
+    .map((line, idx) => (idx < managerLines.length - 1 ? `${line}➕` : line))
+    .join("\n");
+
+  return [
+    agency,
+    "",
+    `METRICS REPORT (${shiftLabel} SHIFT)`,
+    dateRange,
+    "",
+    chatterBlocks.join("\n\n"),
+    "",
+    "MANAGER COMMISSION:",
+    formattedManagerList,
+    "",
+    `🟰 $${formatExactCommissionNumber(managerTotal)}`
+  ].join("\n");
+}
+
+function renderShiftReportsView() {
+  const tbody = document.getElementById("commission-config-tbody");
+  if (!tbody || !canEditDashboard()) return;
+
+  const agencyInput = document.getElementById("report-agency-title");
+  const dateInput = document.getElementById("report-date-range");
+  if (agencyInput && !agencyInput.dataset.touched) {
+    agencyInput.value = state.agencyTitle || "YESP AGENCY";
+  }
+  if (dateInput && !dateInput.dataset.touched) {
+    dateInput.value = state.reportDateRange || formatDateRangeUppercase(state.weekLabel);
+  }
+
+  tbody.innerHTML = state.chatters
+    .map((c) => {
+      const bucket = detectShiftBucket(c);
+      const pay = computeChatterPayBreakdown(c);
+
+      const bonusStatusText =
+        pay.autoBonus > 0
+          ? `+$${formatExactCommissionNumber(pay.autoBonus)} (Auto)`
+          : pay.bonusRate > 0 && !pay.meetsThreshold
+          ? `$0.00 (Below $${pay.bonusThreshold})`
+          : `$0.00 (Off)`;
+
+      return `
+        <tr>
+          <td class="p-3 font-bold text-[#2C1A12]">${escapeHtml(c.name)}</td>
+          <td class="p-3">
+            <select data-report-shift="${c.id}" class="bg-[#FAF7F5] border border-[#D7CCC8] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#3E2723]">
+              <option value="morning" ${bucket === "morning" ? "selected" : ""}>Morning Shift</option>
+              <option value="evening" ${bucket === "evening" ? "selected" : ""}>Evening Shift</option>
+              <option value="night" ${bucket === "night" ? "selected" : ""}>Night Shift</option>
+            </select>
+          </td>
+          <td class="p-3 font-semibold text-[#3E2723]">$${pay.netSales.toFixed(2)}</td>
+          <td class="p-3">
+            <div class="flex items-center gap-1">
+              <input type="number" step="any" min="0" max="100" data-report-comm="${c.id}" value="${pay.commRate}" class="w-16 bg-[#FAF7F5] border border-[#D7CCC8] rounded-lg px-2 py-1 text-xs font-bold text-[#3E2723]" />
+              <span class="text-[#8D6E63] font-bold">%</span>
+            </div>
+          </td>
+          <td class="p-3 font-bold text-emerald-700">$${formatExactCommissionNumber(pay.basePay)}</td>
+          <td class="p-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-1">
+                <input type="number" step="any" min="0" max="100" data-report-bonus-rate="${c.id}" value="${pay.bonusRate}" title="Optional automatic bonus % of Net Sales (0 = off)" class="w-14 bg-[#FAF7F5] border border-[#D7CCC8] rounded-lg px-1.5 py-1 text-xs font-bold text-[#3E2723]" />
+                <span class="text-[#8D6E63] font-bold">%</span>
+                <span class="text-[11px] font-extrabold ${pay.autoBonus > 0 ? "text-blue-700" : "text-[#8D6E63]"}">${bonusStatusText}</span>
+              </div>
+              <div class="flex items-center gap-1 text-[10px] text-[#6D4C41]">
+                <span>Min $:</span>
+                <input type="number" step="any" min="0" data-report-bonus-min="${c.id}" value="${pay.bonusThreshold}" title="Optional minimum Net Sales required for automatic bonus (0 = no minimum)" class="w-16 bg-white border border-[#D7CCC8] rounded px-1.5 py-0.5 text-[11px] font-semibold text-[#3E2723]" />
+              </div>
+            </div>
+          </td>
+          <td class="p-3 font-extrabold text-[#2C1A12]">$${formatExactCommissionNumber(pay.totalChatterPay)}</td>
+          <td class="p-3">
+            <div class="flex items-center gap-1">
+              <input type="number" step="any" min="0" max="100" data-report-override="${c.id}" value="${pay.overrideRate}" title="Leave 0 to use base pay in Manager list, or enter e.g. 2 for 2% of Net Sales" class="w-16 bg-[#FAF7F5] border border-[#D7CCC8] rounded-lg px-2 py-1 text-xs font-bold text-[#3E2723]" />
+              <span class="text-[#8D6E63] font-bold">%</span>
+            </div>
+          </td>
+          <td class="p-3 font-extrabold text-[#3E2723]">$${formatExactCommissionNumber(pay.mgrPay)}</td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  tbody.querySelectorAll("[data-report-shift]").forEach((sel) => {
+    sel.addEventListener("change", (e) => {
+      const id = e.target.dataset.reportShift;
+      const val = e.target.value;
+      const labelMap = {
+        morning: "Morning Shift",
+        evening: "Evening Shift",
+        night: "Night Shift"
+      };
+      state.chatters = state.chatters.map((c) =>
+        c.id === id ? { ...c, shiftBucket: val, shift: labelMap[val] || c.shift } : c
+      );
+      renderShiftReportsView();
+    });
+  });
+
+  tbody.querySelectorAll("[data-report-comm]").forEach((inp) => {
+    inp.addEventListener("input", (e) => {
+      const id = e.target.dataset.reportComm;
+      const val = Number(e.target.value);
+      state.chatters = state.chatters.map((c) =>
+        c.id === id ? { ...c, commissionRate: Number.isFinite(val) && val >= 0 ? val : 0 } : c
+      );
+      renderShiftReportsView();
+    });
+  });
+
+  tbody.querySelectorAll("[data-report-bonus-rate]").forEach((inp) => {
+    inp.addEventListener("input", (e) => {
+      const id = e.target.dataset.reportBonusRate;
+      const val = Number(e.target.value);
+      state.chatters = state.chatters.map((c) =>
+        c.id === id ? { ...c, bonusRate: Number.isFinite(val) && val >= 0 ? val : 0 } : c
+      );
+      renderShiftReportsView();
+    });
+  });
+
+  tbody.querySelectorAll("[data-report-bonus-min]").forEach((inp) => {
+    inp.addEventListener("input", (e) => {
+      const id = e.target.dataset.reportBonusMin;
+      const val = Number(e.target.value);
+      state.chatters = state.chatters.map((c) =>
+        c.id === id ? { ...c, bonusThreshold: Number.isFinite(val) && val >= 0 ? val : 0 } : c
+      );
+      renderShiftReportsView();
+    });
+  });
+
+  tbody.querySelectorAll("[data-report-override]").forEach((inp) => {
+    inp.addEventListener("input", (e) => {
+      const id = e.target.dataset.reportOverride;
+      const val = Number(e.target.value);
+      state.chatters = state.chatters.map((c) =>
+        c.id === id
+          ? { ...c, managerOverrideRate: Number.isFinite(val) && val >= 0 ? val : 0 }
+          : c
+      );
+      renderShiftReportsView();
+    });
+  });
+
+  refreshShiftReportTextareasOnly();
+}
+
+function refreshShiftReportTextareasOnly() {
+  for (const shiftKey of ["morning", "evening", "night"]) {
+    const shiftChatters = state.chatters.filter((c) => detectShiftBucket(c) === shiftKey);
+    const outEl = document.getElementById(`report-output-${shiftKey}`);
+    const countEl = document.getElementById(`report-count-${shiftKey}`);
+    if (outEl) outEl.value = buildShiftReportText(shiftKey, shiftChatters);
+    if (countEl) countEl.textContent = `${shiftChatters.length} chatter(s)`;
+  }
+}
+
+// ==========================================================================
 // Side-by-Side Chatter Comparison View & PNG Snapshot Export
 // ==========================================================================
 
@@ -820,7 +1148,6 @@ async function downloadComparisonSnapshot() {
     btn.innerHTML = `<span>Capturing Image...</span>`;
   }
 
-  // Clone offscreen at full table width so mobile horizontal scroll never cuts off columns
   const fullWidth = Math.max(snapshotArea.scrollWidth, scrollWrapper?.scrollWidth || 860, 820);
   const clone = snapshotArea.cloneNode(true);
   clone.style.position = "fixed";
@@ -1160,7 +1487,17 @@ function renderChatterDetailModal(chatter) {
   liveBadge.textContent = `${evaluation.averageScore.toFixed(1)}% (${evaluation.tierName})`;
   liveBadge.style.cssText = getTierInlineStyles(evaluation.glow).badgeStyle;
 
-  // Render Multi-Week Trajectory Bars
+  const shiftInput = document.getElementById("detail-shift-input");
+  const commRateInput = document.getElementById("detail-comm-rate-input");
+  if (shiftInput) {
+    shiftInput.value = chatter.shift || "Night Shift";
+    shiftInput.disabled = !editable;
+  }
+  if (commRateInput) {
+    commRateInput.value = Number.isFinite(Number(chatter.commissionRate)) ? chatter.commissionRate : 10;
+    commRateInput.disabled = !editable;
+  }
+
   const trendStrip = document.getElementById("detail-trend-strip");
   if (trendStrip) {
     const barsHtml = trend.history
@@ -1189,6 +1526,7 @@ function renderChatterDetailModal(chatter) {
     `;
   }
 
+  document.getElementById("detail-shift-edit-row")?.classList.toggle("hidden", !editable);
   document.getElementById("detail-save-metrics-row")?.classList.toggle("hidden", !editable);
   document.getElementById("detail-add-note-row")?.classList.toggle("hidden", !editable);
 
@@ -1440,9 +1778,10 @@ async function applyTeamCsvEntries(entries, bannerId, previewBoxId, previewListI
 }
 
 function bindEvents() {
-  const tabs = ["tab-manager", "tab-compare", "tab-groups", "tab-upload", "tab-archive"];
+  const tabs = ["tab-manager", "tab-compare", "tab-groups", "tab-reports", "tab-upload", "tab-archive"];
   tabs.forEach((tabId) => {
     document.getElementById(tabId)?.addEventListener("click", () => {
+      if (tabId === "tab-reports" && !canEditDashboard()) return;
       currentTab = tabId;
       updateTabAndLockVisibility();
     });
@@ -1496,6 +1835,50 @@ function bindEvents() {
   document.getElementById("filter-glow")?.addEventListener("change", renderChatterGrid);
   document.getElementById("filter-trend")?.addEventListener("change", renderChatterGrid);
   document.getElementById("archive-week-filter")?.addEventListener("change", renderArchiveView);
+
+  // Admin-Only Shift Commission Report Controls
+  document.getElementById("report-agency-title")?.addEventListener("input", (e) => {
+    e.target.dataset.touched = "true";
+    state.agencyTitle = e.target.value;
+    refreshShiftReportTextareasOnly();
+  });
+
+  document.getElementById("report-date-range")?.addEventListener("input", (e) => {
+    e.target.dataset.touched = "true";
+    state.reportDateRange = e.target.value;
+    refreshShiftReportTextareasOnly();
+  });
+
+  document.getElementById("btn-save-commission-rates")?.addEventListener("click", async () => {
+    if (!canEditDashboard()) return;
+    await persistFullState();
+    const btn = document.getElementById("btn-save-commission-rates");
+    const prev = btn.textContent;
+    btn.textContent = "Saved!";
+    setTimeout(() => {
+      btn.textContent = prev;
+    }, 1500);
+  });
+
+  document.querySelectorAll("[data-copy-shift]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const shiftKey = btn.dataset.copyShift;
+      const text = document.getElementById(`report-output-${shiftKey}`)?.value || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        const prev = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => {
+          btn.textContent = prev;
+        }, 1600);
+      } catch {
+        const ta = document.getElementById(`report-output-${shiftKey}`);
+        ta?.select();
+        document.execCommand("copy");
+      }
+    });
+  });
 
   // Side-by-Side Comparison Controls + PNG Snapshot Download
   for (let i = 0; i < 3; i++) {
@@ -1696,7 +2079,15 @@ function bindEvents() {
     e.preventDefault();
     if (!canEditDashboard()) return;
     const name = document.getElementById("new-chatter-name").value.trim();
-    const shift = document.getElementById("new-chatter-shift").value.trim() || "Assigned Shift";
+    const shiftPreset = document.getElementById("new-chatter-shift-preset").value;
+    const customShift = document.getElementById("new-chatter-shift").value.trim();
+    const shift = customShift || shiftPreset || "Night Shift";
+    const shiftBucket = shiftPreset.toLowerCase().includes("morning")
+      ? "morning"
+      : shiftPreset.toLowerCase().includes("evening")
+      ? "evening"
+      : "night";
+    const commRate = Number(document.getElementById("new-chatter-comm-rate").value);
     const pin = document.getElementById("new-chatter-pin").value.trim() || "0000";
     if (!name) return;
 
@@ -1709,6 +2100,11 @@ function bindEvents() {
       id: `chatter_${Date.now()}`,
       name,
       shift,
+      shiftBucket,
+      commissionRate: Number.isFinite(commRate) && commRate >= 0 ? commRate : 10,
+      bonusRate: 0,
+      bonusThreshold: 0,
+      managerOverrideRate: 0,
       pin,
       metrics: zeroMetrics,
       notes: [],
@@ -1733,8 +2129,26 @@ function bindEvents() {
       updatedMetrics[f.key] = Number.isFinite(val) && val >= 0 ? val : 0;
     });
 
+    const updatedShift =
+      document.getElementById("detail-shift-input")?.value.trim() || chatter.shift;
+    const updatedCommRate = Number(document.getElementById("detail-comm-rate-input")?.value);
+
+    const updatedBucket = updatedShift.toLowerCase().includes("morning")
+      ? "morning"
+      : updatedShift.toLowerCase().includes("evening")
+      ? "evening"
+      : updatedShift.toLowerCase().includes("night")
+      ? "night"
+      : chatter.shiftBucket || "night";
+
     await upsertChatter({
       ...chatter,
+      shift: updatedShift,
+      shiftBucket: updatedBucket,
+      commissionRate:
+        Number.isFinite(updatedCommRate) && updatedCommRate >= 0
+          ? updatedCommRate
+          : chatter.commissionRate ?? 10,
       metrics: updatedMetrics,
       lastUpdated: new Date().toISOString()
     });
@@ -1838,6 +2252,8 @@ function startCloudSubscriptions() {
     subscribeCloudConfig((cfg) => {
       if (cfg.fields) state.fields = ensureDefaultFieldsWithResponseTime(cfg.fields);
       if (cfg.weekLabel) state.weekLabel = cfg.weekLabel;
+      if (cfg.agencyTitle) state.agencyTitle = cfg.agencyTitle;
+      if (cfg.reportDateRange !== undefined) state.reportDateRange = cfg.reportDateRange;
       if (Array.isArray(cfg.groups)) state.groups = cfg.groups;
       if (cfg.tierConfig) state.tierConfig = normalizeTierConfig(cfg.tierConfig);
       state.chatters = hydrateChattersWithDefaults(state.chatters, state.fields);
@@ -1872,6 +2288,8 @@ async function init() {
   if (saved) {
     state = {
       weekLabel: saved.weekLabel || getCurrentWeekLabel(),
+      agencyTitle: saved.agencyTitle || "YESP AGENCY",
+      reportDateRange: saved.reportDateRange || "",
       fields: resolvedFields,
       chatters: hydrateChattersWithDefaults(saved.chatters, resolvedFields),
       groups: Array.isArray(saved.groups) ? saved.groups : [],
@@ -1881,6 +2299,8 @@ async function init() {
   } else {
     state = {
       weekLabel: getCurrentWeekLabel(),
+      agencyTitle: "YESP AGENCY",
+      reportDateRange: "",
       fields: resolvedFields,
       chatters: hydrateChattersWithDefaults(DEFAULT_CHATTERS, resolvedFields),
       groups: [],
